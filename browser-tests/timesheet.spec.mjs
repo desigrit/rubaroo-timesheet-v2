@@ -2,6 +2,36 @@ import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 const file = (d) => '[data-date="' + d + '"]',
   cell = (p, d, k) => p.locator('.sheet ' + file(d) + '[data-field="' + k + '"]');
+test('staff can reach the Google account chooser from their profile and the blocked-access screen', async ({
+  page
+}) => {
+  await page.goto('/?as=staff-two');
+  const profile = page.getByLabel('Google account, staff-two@example.org');
+  await profile.click();
+  await expect(page.locator('#account-email')).toHaveText('staff-two@example.org');
+  const link = page.getByRole('link', { name: 'Switch Google account' });
+  const url = new URL(await link.getAttribute('href'));
+  expect(url.origin).toBe('https://accounts.google.com');
+  expect(url.pathname).toBe('/AccountChooser');
+  expect(url.searchParams.get('continue')).toBe('http://127.0.0.1:4173/');
+  await page.keyboard.press('Escape');
+  await expect(link).toBeHidden();
+  await page.route('**/api', (route) =>
+    route.fulfill({
+      json: {
+        ok: false,
+        code: 'forbidden',
+        message: 'Sign in with an active Rubaroo Workspace account.'
+      }
+    })
+  );
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Choose a Google account' })).toHaveAttribute(
+    'href',
+    url.href
+  );
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+});
 test('laptop edits two days automatically and opens the selected day in one click', async ({ page }) => {
   await page.goto('/?as=staff-one');
   await expect(page.locator('[data-row="2026-12-04"]')).toHaveClass(/selected/);

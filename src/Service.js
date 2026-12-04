@@ -579,9 +579,14 @@ function appService_(ctx) {
     a = a || {};
     const { actor, roster, people } = access_(),
       s = settings_().value;
+    if (a.expectedActor && a.expectedActor !== actor.id)
+      problem_(
+        'forbidden',
+        'Your Google account changed. Reopen the timesheet to continue with this account.'
+      );
     if (method === 'bootstrap')
       return {
-        actor: { ...peoplePublic_(actor), role: actor.role },
+        actor: { ...peoplePublic_(actor), role: actor.role, email: actor.email },
         today,
         people: people
           .filter((p) => p.hasTimesheet !== false && (p.active || hr_(actor)))
@@ -629,6 +634,17 @@ function appService_(ctx) {
       };
     }
     if (method === 'person') return editPerson_(a, actor, roster);
+    if (method === 'sourceWorkbooks') {
+      reqHR_(actor);
+      return db
+        .recent('imports', 'completed', 30)
+        .filter((r) => r.value.done && r.value.archive)
+        .map((r) => ({ batch: r.path.split('/')[1], completed: r.value.completed, ...r.value.archive }));
+    }
+    if (method === 'sourcePage') {
+      reqHR_(actor);
+      return sourceArchivePage_(db, a);
+    }
     if (method === 'policy') return savePolicy_(a, actor);
     if (method === 'history') {
       reqHR_(actor);

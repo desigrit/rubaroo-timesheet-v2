@@ -29,6 +29,8 @@ The command-line deployment accepts owner-authorized Google OAuth credentials th
 
 ## Timesheets and access
 
+Open the account menu at the top of the timesheet to see the signed-in Workspace address. **Switch Google account** opens Google's account chooser in a new tab and returns to this deployment. The original tab can finish its autosaves. The access screen also offers the Google chooser. Workspace handles sign-in, and the app checks the active staff roster.
+
 The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
 
 Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on the dashboard. An owner can enable a personal timesheet for that account in Staff and access. An archived employee loses access and their previous records remain available to HR.
@@ -44,6 +46,10 @@ A booking uses the oldest eligible comp-off credits on the leave date. Credits r
 Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. On the first of the month, each active staff member receives their dated balances with replies directed to HR. The HR screen shows delivery state. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
 
 ## Historical migration
+
+To transfer a workbook as supplied, set LEGACY_SHEET_IDS and run **reviewTimesheetHistory** as the owner. This stages a private snapshot in Drive and sets LEGACY_STAGED_FILE_ID. Run **transferTimesheetHistory** until it completes, then run **verifyTimesheetTransfer**. The verification reads back each archived page and each imported daily entry from Firestore. It records the counts, roster status and holiday checks.
+
+The transfer copies every source tab, including hidden tabs, with typed values, original display text, formulas and notes. HR can open **HR → Original workbook values** in the new app. Dated timesheet rows also populate staff calendars and ledgers. For a blank date in the reserved carry-forward rows, an unambiguous date in the notes can identify the workday. A day and month without a year refer to the preceding financial year. Historic Sick Leave is Care Leave. Rows that still lack a date retain their recorded hours and credits in the HR view until HR can confirm the workday. The transfer suppresses historical welcome and shortfall emails.
 
 Set LEGACY_SHEET_IDS to the source workbook IDs, oldest first. In the editor, select **reviewTimesheetHistory** and click **Run** as the owner. The execution log gives the ID of the private JSON review file in the backup folder. The importer matches staff by Workspace email and actual dates. It retains source row references and lists conflicting copies, missing earning dates and unrecognised leave entries for HR. An identical historical credit repeated in two years counts once.
 

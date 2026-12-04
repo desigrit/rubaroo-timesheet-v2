@@ -3,7 +3,14 @@
 <head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rubaroo Timesheet</title><?!= include_('Styles'); ?></head>
 <body>
 <header><a href="#" id="brand" aria-label="My Rubaroo timesheet"><span class="brandmark">r</span><strong>Rubaroo</strong><span class="product">Timesheet</span></a>
-<nav id="tabs" aria-label="Main"><button data-page="sheet" aria-current="page">My timesheet</button><button data-page="team">Team</button><button data-page="dashboard">Leave balances</button><button data-page="admin" hidden>HR</button></nav><span id="account"></span></header>
+<nav id="tabs" aria-label="Main" hidden><button data-page="sheet" aria-current="page">My timesheet</button><button data-page="team">Team</button><button data-page="dashboard">Leave balances</button><button data-page="admin" hidden>HR</button></nav>
+<div id="account">
+  <a id="google-sign-in" href="https://accounts.google.com/AccountChooser?continue=__RUBAROO_ACCOUNT_RETURN__" target="_top">Sign in with Google</a>
+  <details id="account-menu" hidden>
+    <summary aria-label="Google account"><span id="account-avatar" aria-hidden="true"></span><span id="account-name"></span><span aria-hidden="true">▾</span></summary>
+    <div class="account-panel"><strong id="account-email"></strong><a id="switch-account" href="https://accounts.google.com/AccountChooser?continue=__RUBAROO_ACCOUNT_RETURN__" target="_blank" rel="noopener">Switch Google account</a></div>
+  </details>
+</div></header>
 <main id="main" tabindex="-1"><h1>My timesheet</h1><p role="status">Opening your timesheet…</p></main>
 <div id="announcement" role="status" aria-live="polite"></div>
 <dialog id="dialog"><div id="dialog-body"></div><button id="close-dialog" type="button">Close</button></dialog>

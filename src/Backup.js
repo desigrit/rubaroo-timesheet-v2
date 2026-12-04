@@ -1,6 +1,6 @@
 'use strict';
 
-const BACKUP_COLLECTIONS_ = ['config', 'entries', 'books', 'audit', 'mail', 'imports'];
+const BACKUP_COLLECTIONS_ = ['config', 'entries', 'books', 'audit', 'mail', 'imports', 'legacyValues'];
 function jsonHash_(s) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
     .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
@@ -41,7 +41,12 @@ function backupPart_(start) {
     const folder = DriveApp.getFolderById(state.folder);
     while (state.index < BACKUP_COLLECTIONS_.length && Date.now() - begin < 210000) {
       const collection = BACKUP_COLLECTIONS_[state.index],
-        page = ctx.db.page(collection, state.token, state.snapshot, 100);
+        page = ctx.db.page(
+          collection,
+          state.token,
+          state.snapshot,
+          collection === 'legacyValues' ? 8 : 100
+        );
       const name = 'part-' + String(state.part).padStart(5, '0') + '.json.gz';
       const json = JSON.stringify(page.rows.map((r) => ({ path: r.path, value: r.value }))),
         sha = jsonHash_(json);

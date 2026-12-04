@@ -28,7 +28,10 @@ for (const [d, fields] of [
     'staff-one@example.org'
   );
 }
-const html = await readFile(new URL('../dist/index.html', import.meta.url));
+const html = (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')).replaceAll(
+  '__RUBAROO_ACCOUNT_RETURN__',
+  encodeURIComponent('http://127.0.0.1:' + (process.env.PORT || 4173) + '/')
+);
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');

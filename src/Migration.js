@@ -27,15 +27,59 @@ function legacyLeave_(v) {
   const bank = {
     'casual leave': 'casual',
     'care leave': 'care',
+    'sick leave': 'care',
     'comp off': 'comp',
     'comp-off': 'comp'
   }[base];
   if (!bank) throw Error('Unrecognised leave type.');
   return bank + ':' + (label === base ? 2 : 1);
 }
-function legacyGrid_(rows, source, tab) {
+function carryDate_(value, anchor) {
+  if (!anchor || !value) return '';
+  const boundary = fiscal_(anchor) + '-04-01';
+  const earliest = fiscal_(anchor) - 1 + '-04-01';
+  let date = legacyDate_(value);
+  if (!date && typeof value === 'string') {
+    const match =
+      /^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([a-z]+)(?:[\s-]+(\d{4}))?(?:\s+(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday))?$/i.exec(
+        value.trim()
+      );
+    if (!match) return '';
+    const months = [
+      'january',
+      'february',
+      'march',
+      'april',
+      'may',
+      'june',
+      'july',
+      'august',
+      'september',
+      'october',
+      'november',
+      'december'
+    ];
+    const name = match[2].toLowerCase();
+    const month = months.findIndex((m) => m === name || m.slice(0, 3) === name) + 1;
+    if (!month) return '';
+    const year = Number(match[3] || fiscal_(anchor) - (month >= 4 ? 1 : 0));
+    const instant = new Date(Date.UTC(year, month - 1, Number(match[1])));
+    if (
+      instant.getUTCMonth() !== month - 1 ||
+      (match[4] &&
+        instant.toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' }).toLowerCase() !==
+          match[4].toLowerCase())
+    )
+      return '';
+    date = instant.toISOString().slice(0, 10);
+  }
+  return date >= earliest && date < boundary ? date : '';
+}
+function legacyGrid_(rows, source, tab, originalRows = []) {
   const days = {},
     issues = [];
+  const firstDated = rows.findIndex((r, i) => i > 0 && legacyDate_(r[0]));
+  const anchor = firstDated < 0 ? '' : legacyDate_(rows[firstDated][0]);
   rows.forEach((r, index) => {
     if (
       index === 0 ||
@@ -52,15 +96,17 @@ function legacyGrid_(rows, source, tab) {
       return;
     const ref = { file: source, tab, row: index + 1 };
     try {
-      const date = legacyDate_(r[0]);
+      const written = legacyDate_(r[0]);
+      const date = written || (!r[0] && index < firstDated ? carryDate_(r[9], anchor) : '');
       if (!date) throw Error('Confirm the original date.');
+      if (!written) ref.dateColumn = 'J';
       const leave = legacyLeave_(r[6]),
         fields = normalDay_({
           checkIn: legacyClock_(r[2]),
           checkOut: legacyClock_(r[3]),
           activities: String(r[5] || ''),
           leave,
-          reflection: String(r[9] || '')
+          reflection: String(originalRows[index]?.[9]?.d ?? r[9] ?? '')
         });
       const earned = Number(r[7] || 0) * 2,
         used = Number(r[8] || 0) * 2;
@@ -82,31 +128,23 @@ function legacyGrid_(rows, source, tab) {
   return { days, issues };
 }
 function readLegacySheet_(id) {
-  const api = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(id);
-  function read(path) {
-    const r = UrlFetchApp.fetch(api + path, {
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-      muteHttpExceptions: true
-    });
-    if (r.getResponseCode() !== 200) throw Error('Cannot read a listed source workbook.');
-    return JSON.parse(r.getContentText());
+  const workbook = readWorkbookValues_(id);
+  const tabs = new Map(workbook.tabs.map((tab) => [tab.title, tab]));
+  function values(name) {
+    const tab = tabs.get(name);
+    if (!tab) throw Error('The source workbook is missing the ' + name + ' tab.');
+    return tab.rows.map((row) => row.map((cell) => cell?.v ?? ''));
   }
-  const meta = read('?fields=sheets.properties(title,sheetId),properties(timeZone)');
-  function values(ranges) {
-    const q = ranges.map((x) => 'ranges=' + encodeURIComponent(x)).join('&');
-    return read(
-      '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + q
-    ).valueRanges.map((x) => x.values || []);
-  }
-  const titles = new Set(meta.sheets.map((s) => s.properties.title)),
-    [staff, holidays, dashboard] = values(["'Employees'!A:J", "'Holidays List'!A:B", "'Dashboard'!A:K"]);
+  const staff = values('Employees'),
+    holidays = values('Holidays List'),
+    dashboard = values('Dashboard');
   const people = [],
     issues = [];
   for (const r of staff.slice(1).filter((r) => r[0])) {
     const name = String(r[0]).trim(),
       email = email_(r[2]),
       joined = legacyDate_(r[9]);
-    if (!fieldEmail_(email) || !joined || !titles.has(name)) {
+    if (!fieldEmail_(email) || !joined || !tabs.has(name)) {
       issues.push({
         reason: 'Confirm roster identity, joining date or timesheet tab.',
         raw: r,
@@ -114,8 +152,8 @@ function readLegacySheet_(id) {
       });
       continue;
     }
-    const raw = values(["'" + name.replace(/'/g, "''") + "'!A:J"])[0],
-      details = legacyGrid_(raw, id, name);
+    const raw = values(name),
+      details = legacyGrid_(raw, id, name, tabs.get(name).rows);
     const match = dashboard.find((row) => String(row[0] || '').trim() === name);
     people.push({
       email,
@@ -136,6 +174,7 @@ function readLegacySheet_(id) {
     });
   }
   return {
+    workbook,
     people,
     issues,
     holidays: Object.fromEntries(
@@ -156,9 +195,11 @@ function reviewTimesheetHistory() {
   if (!files.length) throw Error('List the source workbook IDs, oldest first, in LEGACY_SHEET_IDS.');
   const merged = {},
     holidays = {},
-    issues = [];
+    issues = [],
+    workbooks = [];
   for (const id of files) {
     const source = readLegacySheet_(id);
+    workbooks.push(source.workbook);
     Object.assign(holidays, source.holidays);
     issues.push(...source.issues);
     for (const p of source.people) {
@@ -185,32 +226,48 @@ function reviewTimesheetHistory() {
     }
   }
   const review = {
-    schema: 1,
+    schema: 2,
     approved: false,
     sources: files,
+    workbooks,
     created: ctx.now(),
     holidays,
     issues,
     people: Object.values(merged)
   };
   const f = DriveApp.getFolderById(ctx.backupFolder).createFile(
-    'Timesheet migration review ' + ctx.today() + '.json',
-    JSON.stringify(review, null, 2),
-    MimeType.PLAIN_TEXT
+    Utilities.newBlob(
+      JSON.stringify(review),
+      'application/json',
+      'Timesheet migration review ' + ctx.today() + '.json'
+    )
   );
+  props.setProperty('LEGACY_STAGED_FILE_ID', f.getId());
   console.info('Review file ID: ' + f.getId());
 }
 function importReviewedTimesheetHistory() {
-  const ctx = ownerContext_(),
-    lock = LockService.getScriptLock();
+  importLegacySnapshot_(ownerContext_(), false);
+}
+function transferTimesheetHistory() {
+  importLegacySnapshot_(ownerContext_(), true);
+}
+function importLegacySnapshot_(ctx, fromSource) {
+  const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) throw Error('A migration or backup is running.');
   try {
     const props = PropertiesService.getScriptProperties(),
-      id = props.getProperty('LEGACY_REVIEW_FILE_ID');
-    if (!id) throw Error('Set LEGACY_REVIEW_FILE_ID to the HR-reviewed JSON file.');
+      id = props.getProperty(fromSource ? 'LEGACY_STAGED_FILE_ID' : 'LEGACY_REVIEW_FILE_ID');
+    if (!id)
+      throw Error(
+        fromSource
+          ? 'Run reviewTimesheetHistory to stage the original values first.'
+          : 'Set LEGACY_REVIEW_FILE_ID to the HR-reviewed JSON file.'
+      );
     const raw = DriveApp.getFileById(id).getBlob().getDataAsString(),
       review = JSON.parse(raw);
-    if (review.schema !== 1 || review.approved !== true)
+    if (fromSource && (review.schema !== 2 || !review.workbooks?.length))
+      throw Error('A complete source snapshot is required.');
+    if (!fromSource && (![1, 2].includes(review.schema) || review.approved !== true))
       throw Error('HR must confirm the dated entries, allowances and remaining balances before import.');
     const batch = ctx.hash(raw),
       path = 'imports/' + batch;
@@ -228,6 +285,11 @@ function importReviewedTimesheetHistory() {
       state = ctx.db.get(path);
     }
     const start = Date.now();
+    state = saveLegacyArchive_(ctx, review, batch, state, start);
+    if (review.workbooks && !state.value.archive) {
+      console.info('Run the same transfer again to continue archiving the source values.');
+      return;
+    }
     while (state.value.index < review.people.length && Date.now() - start < 185000) {
       const { index, offset } = state.value,
         source = review.people[index],
@@ -322,7 +384,7 @@ function importReviewedTimesheetHistory() {
     }
     if (state.value.index >= review.people.length)
       ctx.db.commit([put_(path, { ...state.value, done: true, completed: ctx.now() }, state)]);
-    else console.info('Run importReviewedTimesheetHistory again to continue from the committed batch.');
+    else console.info('Run the same transfer again to continue from the committed batch.');
   } finally {
     lock.releaseLock();
   }

@@ -178,6 +178,7 @@ function appService_(ctx) {
       earn: v.earn || 0,
       updated: v.updated,
       version: v.version,
+      assignedCarryDate: !!v.sources?.some((source) => source.assignedCarryDate === v.date),
       reconstructed: !!v.sources && !v.allocationVerified
     };
   }

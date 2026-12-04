@@ -109,7 +109,7 @@ function renderAdmin() {
     adButton('inspect-ledger', 'View credits and bookings') +
     adButton('finance', 'Apply correction') +
     '<div class="wide" id="ledger-result"></div></div></details>' +
-    '<details><summary>Email delivery</summary><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
+    '<details><summary>Email delivery</summary><div class="admin-table" role="region" aria-label="Email delivery records" tabindex="0"><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
     a.mail
       .map(
         (m) =>
@@ -130,7 +130,7 @@ function renderAdmin() {
           '</td></tr>'
       )
       .join('') +
-    '</tbody></table></details>' +
+    '</tbody></table></div></details>' +
     '<details><summary>Correction history</summary><button data-admin="history">Show recent changes</button><div id="history"></div></details><details><summary>Nightly backup</summary><p>' +
     esc(
       a.backup?.completed
@@ -428,7 +428,7 @@ async function adminClick(el) {
     } else if (action === 'history') {
       const items = await api('history');
       $('#history').innerHTML =
-        '<table class="simple"><thead><tr><th scope="col">When (IST)</th><th scope="col">Who</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead><tbody>' +
+        '<div class="admin-table" role="region" aria-label="Correction history records" tabindex="0"><table class="simple"><thead><tr><th scope="col">When (IST)</th><th scope="col">Who</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead><tbody>' +
         items
           .map(
             (i) =>
@@ -448,15 +448,17 @@ async function adminClick(el) {
               '</td></tr>'
           )
           .join('') +
-        '</tbody></table>';
+        '</tbody></table></div>';
       return;
     } else if (action === 'retry') {
       const uncertain = el.dataset.uncertain === 'true';
       if (uncertain) {
         modal(
-          '<h2>Check sent mail</h2><p>Delivery was interrupted. Check the sender’s Sent mail before retrying this notice.</p><button data-admin="retry-checked" data-id="' +
+          'Check sent mail',
+          '<p>Delivery was interrupted. Check the sender’s Sent mail before retrying this notice.</p><button data-admin="retry-checked" data-id="' +
             esc(el.dataset.id) +
-            '">I checked. Retry this notice</button>'
+            '">I checked. Retry this notice</button>',
+          el
         );
         return;
       }

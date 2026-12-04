@@ -34,7 +34,7 @@ test('the shared dashboard charts the ledger, handles zero earnings and keeps al
   await page.goto('/?as=staff-two&view=dashboard&date=2026-12-04');
   const table = page.getByRole('table', { name: 'Staff balances' });
   await expect(table).toBeVisible();
-  await expect(page.locator('.dashboard-picker time')).toHaveText('4 Dec 2026');
+  await expect(page.locator('.date-picker time')).toHaveText('4 Dec 2026');
   await expect(page.locator('.brandmark')).toHaveJSProperty('complete', true);
   expect(await page.locator('.brandmark').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.summary-bar.bank-casual')).toContainText('20.5 of 42 days');
@@ -55,7 +55,8 @@ test('the shared dashboard charts the ledger, handles zero earnings and keeps al
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await table.getByRole('button', { name: 'Balance details for Meera Shah' }).click();
   await expect(page.getByRole('dialog')).toContainText('outstanding shortfall is 1 day.');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await expect(table.getByRole('button', { name: 'Balance details for Meera Shah' })).toBeFocused();
   await select.getByRole('button', { name: 'Care leave' }).click();
   expect(dates).toEqual(['2026-12-04']);
   await page.locator('#balance-date').fill('2026-03-31');

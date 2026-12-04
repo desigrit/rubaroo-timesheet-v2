@@ -146,14 +146,8 @@ function readLegacySheet_(id) {
     )
   };
 }
-function ownerMigration_() {
-  const ctx = runtime_();
-  if (email_(Session.getActiveUser().getEmail()) !== ctx.owner)
-    throw Error('Run migration as the Rubaroo owner.');
-  return ctx;
-}
-function reviewLegacy_() {
-  const ctx = ownerMigration_(),
+function reviewTimesheetHistory() {
+  const ctx = ownerContext_(),
     props = PropertiesService.getScriptProperties(),
     files = (props.getProperty('LEGACY_SHEET_IDS') || '')
       .split(',')
@@ -206,12 +200,12 @@ function reviewLegacy_() {
   );
   console.info('Review file ID: ' + f.getId());
 }
-function applyLegacyPart_() {
-  const lock = LockService.getScriptLock();
+function importReviewedTimesheetHistory() {
+  const ctx = ownerContext_(),
+    lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) throw Error('A migration or backup is running.');
   try {
-    const ctx = ownerMigration_(),
-      props = PropertiesService.getScriptProperties(),
+    const props = PropertiesService.getScriptProperties(),
       id = props.getProperty('LEGACY_REVIEW_FILE_ID');
     if (!id) throw Error('Set LEGACY_REVIEW_FILE_ID to the HR-reviewed JSON file.');
     const raw = DriveApp.getFileById(id).getBlob().getDataAsString(),
@@ -328,7 +322,7 @@ function applyLegacyPart_() {
     }
     if (state.value.index >= review.people.length)
       ctx.db.commit([put_(path, { ...state.value, done: true, completed: ctx.now() }, state)]);
-    else console.info('Run applyLegacyPart_ again to continue from the committed batch.');
+    else console.info('Run importReviewedTimesheetHistory again to continue from the committed batch.');
   } finally {
     lock.releaseLock();
   }

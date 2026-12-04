@@ -15,7 +15,7 @@ test('laptop edits two days automatically and opens the selected day in one clic
   await expect(cell(page, '2026-12-03', 'activities')).toHaveValue(/Collected feedback/);
   await cell(page, '2026-12-03', 'activities').focus();
   await page.getByRole('button', { name: 'Day editor', exact: true }).click();
-  await expect(page.locator('.panelhead h2')).toContainText('Thursday, 3 December');
+  await expect(page.locator('.panelhead h2')).toHaveText(/^Thursday,? 3 December$/);
   await mkdir('test-results/screens', { recursive: true });
   await page.screenshot({ path: 'test-results/screens/laptop-day-editor.png' });
   await page.getByRole('button', { name: 'Calendar', exact: true }).click();
@@ -54,7 +54,8 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await expect(page.locator('h1')).toContainText('Workshop Coordinator');
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Leave balances' }).click();
-  await expect(page.getByRole('columnheader', { name: /Comp-off/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Leave balances' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Comp-off · days', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
   await expect(page.getByText('Staff and access')).toBeVisible();

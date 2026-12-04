@@ -1,35 +1,61 @@
-import {test,expect} from '@playwright/test';
-import {mkdir} from 'node:fs/promises';
-const file=d=>'[data-date="'+d+'"]',cell=(p,d,k)=>p.locator('.sheet '+file(d)+'[data-field="'+k+'"]');
-test('laptop edits two days automatically and opens the selected day in one click',async({page})=>{
- await page.goto('/?as=staff-one');await expect(page.locator('[data-row="2026-12-04"]')).toHaveClass(/selected/);
- await expect(page.getByRole('button',{name:/^Save/})).toHaveCount(0);
- await cell(page,'2026-12-02','checkOut').fill('17:00');await cell(page,'2026-12-03','activities').fill('Ran the school workshop.\nCollected feedback.');
- await cell(page,'2026-12-03','checkIn').fill('09:00');await cell(page,'2026-12-03','checkOut').fill('16:30');
- await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
- await page.reload();await expect(cell(page,'2026-12-03','activities')).toHaveValue(/Collected feedback/);
- await cell(page,'2026-12-03','activities').focus();await page.getByRole('button',{name:'Day editor',exact:true}).click();
- await expect(page.locator('.panelhead h2')).toContainText('Thursday, 3 December');
- await mkdir('test-results/screens',{recursive:true});await page.screenshot({path:'test-results/screens/laptop-day-editor.png'});
- await page.getByRole('button',{name:'Calendar',exact:true}).click();await page.screenshot({path:'test-results/screens/laptop-calendar.png'});
+import { test, expect } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+const file = (d) => '[data-date="' + d + '"]',
+  cell = (p, d, k) => p.locator('.sheet ' + file(d) + '[data-field="' + k + '"]');
+test('laptop edits two days automatically and opens the selected day in one click', async ({ page }) => {
+  await page.goto('/?as=staff-one');
+  await expect(page.locator('[data-row="2026-12-04"]')).toHaveClass(/selected/);
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+  await cell(page, '2026-12-02', 'checkOut').fill('17:00');
+  await cell(page, '2026-12-03', 'activities').fill('Ran the school workshop.\nCollected feedback.');
+  await cell(page, '2026-12-03', 'checkIn').fill('09:00');
+  await cell(page, '2026-12-03', 'checkOut').fill('16:30');
+  await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
+  await page.reload();
+  await expect(cell(page, '2026-12-03', 'activities')).toHaveValue(/Collected feedback/);
+  await cell(page, '2026-12-03', 'activities').focus();
+  await page.getByRole('button', { name: 'Day editor', exact: true }).click();
+  await expect(page.locator('.panelhead h2')).toContainText('Thursday, 3 December');
+  await mkdir('test-results/screens', { recursive: true });
+  await page.screenshot({ path: 'test-results/screens/laptop-day-editor.png' });
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.screenshot({ path: 'test-results/screens/laptop-calendar.png' });
 });
-test('mobile expands a day, preserves a draft through a failed network save, and persists it',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto('/?as=staff-one');
- await expect(page.locator('[data-expand="2026-12-04"]')).toHaveAttribute('aria-expanded','true');
- await page.locator('[data-expand="2026-12-02"]').click();let pause=true;
- await page.route('**/api',async r=>{if(r.request().postDataJSON()?.method==='saveDay'&&pause)return r.abort();return r.continue();});
- await page.locator('.mobile-form textarea[data-field=reflection]').fill('Worked at the school.');
- await expect(page.locator('[data-status]').first()).toContainText(/retrying/);
- await page.locator('[data-expand="2026-12-03"]').click();pause=false;await page.evaluate(()=>window.dispatchEvent(new Event('online')));
- await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');await page.reload();
- await page.locator('[data-expand="2026-12-02"]').click();await expect(page.locator('.mobile-form textarea[data-field=reflection]')).toHaveValue('Worked at the school.');
- await mkdir('test-results/screens',{recursive:true});await page.screenshot({path:'test-results/screens/phone-calendar.png'});
+test('mobile expands a day, preserves a draft through a failed network save, and persists it', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?as=staff-one');
+  await expect(page.locator('[data-expand="2026-12-04"]')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('[data-expand="2026-12-02"]').click();
+  let pause = true;
+  await page.route('**/api', async (r) => {
+    if (r.request().postDataJSON()?.method === 'saveDay' && pause) return r.abort();
+    return r.continue();
+  });
+  await page.locator('.mobile-form textarea[data-field=reflection]').fill('Worked at the school.');
+  await expect(page.locator('[data-status]').first()).toContainText(/retrying/);
+  await page.locator('[data-expand="2026-12-03"]').click();
+  pause = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
+  await page.reload();
+  await page.locator('[data-expand="2026-12-02"]').click();
+  await expect(page.locator('.mobile-form textarea[data-field=reflection]')).toHaveValue(
+    'Worked at the school.'
+  );
+  await mkdir('test-results/screens', { recursive: true });
+  await page.screenshot({ path: 'test-results/screens/phone-calendar.png' });
 });
-test('colleagues have a read-only view, HR has access to corrections and roster',async({page})=>{
- await page.goto('/?as=staff-two');await page.getByRole('button',{name:'Team',exact:true}).click();
- await page.getByRole('button',{name:'Workshop Coordinator'}).click();await expect(page.locator('h1')).toContainText('Workshop Coordinator');
- await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
- await page.getByRole('button',{name:'Leave balances'}).click();await expect(page.getByRole('columnheader',{name:/Comp-off/})).toBeVisible();
- await page.goto('/?as=hr-team');await page.getByRole('button',{name:'HR',exact:true}).click();
- await expect(page.getByText('Staff and access')).toBeVisible();
+test('colleagues have a read-only view, HR has access to corrections and roster', async ({ page }) => {
+  await page.goto('/?as=staff-two');
+  await page.getByRole('button', { name: 'Team', exact: true }).click();
+  await page.getByRole('button', { name: 'Workshop Coordinator' }).click();
+  await expect(page.locator('h1')).toContainText('Workshop Coordinator');
+  await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Leave balances' }).click();
+  await expect(page.getByRole('columnheader', { name: /Comp-off/ })).toBeVisible();
+  await page.goto('/?as=hr-team');
+  await page.getByRole('button', { name: 'HR', exact: true }).click();
+  await expect(page.getByText('Staff and access')).toBeVisible();
 });

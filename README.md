@@ -31,7 +31,7 @@ The command-line deployment accepts owner-authorized Google OAuth credentials th
 
 The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
 
-Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. An archived employee loses access and their previous records remain available to HR.
+Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on the dashboard. An owner can enable a personal timesheet for that account in Staff and access. An archived employee loses access and their previous records remain available to HR.
 
 Autosave groups nearby keystrokes for each date. Pending edits survive date changes and, when browser storage is available, a reload in the same browser. The app distinguishes pending edits, confirmed saves and conflicts. Different fields edited by two people can merge. For a conflicting field, the editor shows both versions and lets the writer choose. The service stores a receipt for each committed change and checks database versions during concurrent updates.
 

@@ -1,27 +1,71 @@
-import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
-import {randomUUID} from 'node:crypto';
-import {harness} from './harness.mjs';
-const date=process.env.DEMO_TODAY||'2026-12-04';
-const {call}=harness(date),accounts=new Set(['staff-one','staff-two','hr-team','owner']);
-for(const [d,fields] of [['2026-12-01',{checkIn:'09:00',checkOut:'16:30',activities:'Planned the December programme.\nBooked the training room.'}],['2026-12-02',{checkIn:'09:15',activities:'Prepared workshop materials.'}]]){
- call('saveDay',{employee:'staff-one',date:d,request:randomUUID(),base:Object.fromEntries(Object.keys(fields).map(k=>[k,''])),patch:fields},'staff-one@example.org');
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { harness } from './harness.mjs';
+const date = process.env.DEMO_TODAY || '2026-12-04';
+const { call } = harness(date),
+  accounts = new Set(['staff-one', 'staff-two', 'hr-team', 'owner']);
+for (const [d, fields] of [
+  [
+    '2026-12-01',
+    {
+      checkIn: '09:00',
+      checkOut: '16:30',
+      activities: 'Planned the December programme.\nBooked the training room.'
+    }
+  ],
+  ['2026-12-02', { checkIn: '09:15', activities: 'Prepared workshop materials.' }]
+]) {
+  call(
+    'saveDay',
+    {
+      employee: 'staff-one',
+      date: d,
+      request: randomUUID(),
+      base: Object.fromEntries(Object.keys(fields).map((k) => [k, ''])),
+      patch: fields
+    },
+    'staff-one@example.org'
+  );
 }
-const html=await readFile(new URL('../dist/index.html',import.meta.url));
-const server=createServer(async(req,res)=>{
- try{
-   const url=new URL(req.url,'http://127.0.0.1');
-   if(req.method==='GET'&&url.pathname==='/health'){res.end('ok');return;}
-   if(req.method==='GET'&&url.pathname==='/'){
-     const role=url.searchParams.get('as');if(role&&accounts.has(role))res.setHeader('Set-Cookie','local_account='+role+'; HttpOnly; SameSite=Strict; Path=/');
-     res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;
-   }
-   if(req.method!=='POST'||url.pathname!=='/api'){res.writeHead(404);res.end();return;}
-   const parts=[];let size=0;for await(const t of req){size+=t.length;if(size>100000)throw Error('Request too large');parts.push(t);}
-   const {method,params}=JSON.parse(Buffer.concat(parts).toString());
-   const cookie=req.headers.cookie?.match(/(?:^|;\s*)local_account=([\w-]+)/)?.[1]||'staff-one';
-   const result=call(method,params,(accounts.has(cookie)?cookie:'unknown')+'@example.org');
-   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,result}));
- }catch(e){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:false,code:e.code||'temporary',message:e.message}));}
+const html = await readFile(new URL('../dist/index.html', import.meta.url));
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/health') {
+      res.end('ok');
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/') {
+      const role = url.searchParams.get('as');
+      if (role && accounts.has(role))
+        res.setHeader('Set-Cookie', 'local_account=' + role + '; HttpOnly; SameSite=Strict; Path=/');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(html);
+      return;
+    }
+    if (req.method !== 'POST' || url.pathname !== '/api') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const parts = [];
+    let size = 0;
+    for await (const t of req) {
+      size += t.length;
+      if (size > 100000) throw Error('Request too large');
+      parts.push(t);
+    }
+    const { method, params } = JSON.parse(Buffer.concat(parts).toString());
+    const cookie = req.headers.cookie?.match(/(?:^|;\s*)local_account=([\w-]+)/)?.[1] || 'staff-one';
+    const result = call(method, params, (accounts.has(cookie) ? cookie : 'unknown') + '@example.org');
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: true, result }));
+  } catch (e) {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: false, code: e.code || 'temporary', message: e.message }));
+  }
 });
-server.listen(Number(process.env.PORT||4173),'127.0.0.1',()=>console.log('Rubaroo development server on loopback port '+server.address().port));
+server.listen(Number(process.env.PORT || 4173), '127.0.0.1', () =>
+  console.log('Rubaroo development server on loopback port ' + server.address().port)
+);

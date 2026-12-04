@@ -1,94 +1,274 @@
 'use strict';
 
 function runtime_() {
-  const prop=Object.assign({},typeof INSTALLATION_==='undefined'?{}:INSTALLATION_,PropertiesService.getScriptProperties().getProperties()),domain=(prop.WORKSPACE_DOMAIN||'').toLowerCase();
-  if(!domain||!fieldEmail_(prop.OWNER_EMAIL||'')||!fieldEmail_(prop.HR_EMAIL||'')) problem_('setup','Complete the Workspace configuration.');
-  return {domain,email:Session.getActiveUser().getEmail(),owner:email_(prop.OWNER_EMAIL),hrEmail:email_(prop.HR_EMAIL),
-    cc:(prop.WELCOME_CC||'').split(',').map(email_).filter(Boolean),db:firestore_(prop.PROJECT_ID),project:prop.PROJECT_ID,
-    backupFolder:prop.BACKUP_FOLDER_ID||'',url:prop.APP_URL||ScriptApp.getService().getUrl(),
-    today:()=>Utilities.formatDate(new Date(),'Asia/Kolkata','yyyy-MM-dd'),now:()=>new Date().toISOString(),
-    hash:s=>Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('')};
+  const prop = Object.assign(
+      {},
+      typeof INSTALLATION_ === 'undefined' ? {} : INSTALLATION_,
+      PropertiesService.getScriptProperties().getProperties()
+    ),
+    domain = (prop.WORKSPACE_DOMAIN || '').toLowerCase();
+  if (!domain || !fieldEmail_(prop.OWNER_EMAIL || '') || !fieldEmail_(prop.HR_EMAIL || ''))
+    problem_('setup', 'Complete the Workspace configuration.');
+  return {
+    domain,
+    email: Session.getActiveUser().getEmail(),
+    owner: email_(prop.OWNER_EMAIL),
+    hrEmail: email_(prop.HR_EMAIL),
+    cc: (prop.WELCOME_CC || '').split(',').map(email_).filter(Boolean),
+    db: firestore_(prop.PROJECT_ID),
+    project: prop.PROJECT_ID,
+    backupFolder: prop.BACKUP_FOLDER_ID || '',
+    url: prop.APP_URL || ScriptApp.getService().getUrl(),
+    today: () => Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'),
+    now: () => new Date().toISOString(),
+    hash: (s) =>
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
+        .map((b) => ('0' + ((b + 256) % 256).toString(16)).slice(-2))
+        .join('')
+  };
 }
 function doGet(e) {
-  const view=typeof RUBAROO_HTML_==='string'?HtmlService.createHtmlOutput(RUBAROO_HTML_):HtmlService.createTemplateFromFile('Index').evaluate();
-  return view.setTitle('Rubaroo Timesheet').addMetaTag('viewport','width=device-width, initial-scale=1');
+  const view =
+    typeof RUBAROO_HTML_ === 'string'
+      ? HtmlService.createHtmlOutput(RUBAROO_HTML_)
+      : HtmlService.createTemplateFromFile('Index').evaluate();
+  return view
+    .setTitle('Rubaroo Timesheet')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
-function include_(name) {return HtmlService.createHtmlOutputFromFile(name).getContent();}
-function rpc(method,params) {
+function include_(name) {
+  return HtmlService.createHtmlOutputFromFile(name).getContent();
+}
+function rpc(method, params) {
   try {
-    if(typeof method!=='string') problem_('invalid','Unknown action.');
-    const ctx=runtime_();
-    if(method==='bootstrap' && email_(ctx.email)===ctx.owner && !ctx.db.get('config/roster'))initializeRubaroo_();
-    const call=appService_(ctx);
-    const result=call(method,params);
-    return {ok:true,result};
-  } catch(e) {
-    const code=e.code||'temporary';
-    if(!e.code) console.error(e.name,e.message);
-    return {ok:false,code,message:e.code?e.message:'The service could not finish. Please retry.'};
+    if (typeof method !== 'string') problem_('invalid', 'Unknown action.');
+    const ctx = runtime_();
+    if (method === 'bootstrap' && email_(ctx.email) === ctx.owner && !ctx.db.get('config/roster'))
+      initializeRubaroo_();
+    const call = appService_(ctx);
+    const result = call(method, params);
+    return { ok: true, result };
+  } catch (e) {
+    const code = e.code || 'temporary';
+    if (!e.code) console.error(e.name, e.message);
+    return {
+      ok: false,
+      code,
+      message: e.code ? e.message : 'The service could not finish. Please retry.'
+    };
   }
 }
 function bootstrapStore_(ctx) {
-  const r=ctx.db.get('config/roster'),s=ctx.db.get('config/policy'),writes=[];
-  if(!r) writes.push(put_('config/roster',{people:[{id:'owner',name:'People Team',email:ctx.owner,role:'owner',active:true,
-    joined:ctx.today(),position:'HR',supervisor:'',mentor:'',revision:1}]},null));
-  if(!s) writes.push(put_('config/policy',initialPolicy_(),null));
+  const r = ctx.db.get('config/roster'),
+    s = ctx.db.get('config/policy'),
+    writes = [];
+  if (!r)
+    writes.push(
+      put_(
+        'config/roster',
+        {
+          people: [
+            {
+              id: 'owner',
+              name: 'People Team',
+              email: ctx.owner,
+              role: 'owner',
+              active: true,
+              hasTimesheet: false,
+              joined: ctx.today(),
+              position: 'HR',
+              supervisor: '',
+              mentor: '',
+              revision: 1
+            }
+          ]
+        },
+        null
+      )
+    );
+  if (!s) writes.push(put_('config/policy', initialPolicy_(), null));
   ctx.db.commit(writes);
 }
 // Private editor entry point. Web clients can only call rpc and doGet.
 function initializeRubaroo_() {
-  const ctx=runtime_();
-  if(email_(Session.getEffectiveUser().getEmail())!==ctx.owner || email_(Session.getActiveUser().getEmail())!==ctx.owner) problem_('forbidden','Run setup as the configured Workspace owner.');
-  if(!ctx.backupFolder) {
-    const folder=DriveApp.createFolder('Rubaroo Timesheet backups');
-    ctx.backupFolder=folder.getId();PropertiesService.getScriptProperties().setProperty('BACKUP_FOLDER_ID',ctx.backupFolder);
+  const ctx = runtime_();
+  if (
+    email_(Session.getEffectiveUser().getEmail()) !== ctx.owner ||
+    email_(Session.getActiveUser().getEmail()) !== ctx.owner
+  )
+    problem_('forbidden', 'Run setup as the configured Workspace owner.');
+  if (!ctx.backupFolder) {
+    const folder = DriveApp.createFolder('Rubaroo Timesheet backups');
+    ctx.backupFolder = folder.getId();
+    PropertiesService.getScriptProperties().setProperty('BACKUP_FOLDER_ID', ctx.backupFolder);
   }
   DriveApp.getFolderById(ctx.backupFolder).getName();
   bootstrapStore_(ctx);
-  const existing=new Set(ScriptApp.getProjectTriggers().map(t=>t.getHandlerFunction()));
-  if(!existing.has('dispatchNotices_')) ScriptApp.newTrigger('dispatchNotices_').timeBased().everyMinutes(5).create();
-  if(!existing.has('startBackup_')) ScriptApp.newTrigger('startBackup_').timeBased().everyDays(1).atHour(2).inTimezone('Asia/Kolkata').create();
-  if(!existing.has('monthlySummaries_')) ScriptApp.newTrigger('monthlySummaries_').timeBased().onMonthDay(1).atHour(9).inTimezone('Asia/Kolkata').create();
+  const existing = new Set(ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction()));
+  if (!existing.has('dispatchNotices_'))
+    ScriptApp.newTrigger('dispatchNotices_').timeBased().everyMinutes(5).create();
+  if (!existing.has('startBackup_'))
+    ScriptApp.newTrigger('startBackup_')
+      .timeBased()
+      .everyDays(1)
+      .atHour(2)
+      .inTimezone('Asia/Kolkata')
+      .create();
+  if (!existing.has('monthlySummaries_'))
+    ScriptApp.newTrigger('monthlySummaries_')
+      .timeBased()
+      .onMonthDay(1)
+      .atHour(9)
+      .inTimezone('Asia/Kolkata')
+      .create();
 }
-function buildSummaries_(ctx,date) {
-  const roster=ctx.db.get('config/roster').value.people,policy=ctx.db.get('config/policy').value;
-  for(const p of roster.filter(p=>p.active&&p.joined<=date)) {
-    const path='mail/monthly~'+date.slice(0,7)+'~'+p.id;
-    if(ctx.db.get(path)) continue;
-    const b=balance_(p,policy,getBooks_(ctx.db,p.id).books,date);
-    ctx.db.commit([put_(path,{kind:'monthly',employee:p.id,date,balances:b,recipients:[p.email],state:'pending',created:ctx.now(),attempts:0},null)]);
+function buildSummaries_(ctx, date) {
+  const roster = ctx.db.get('config/roster').value.people,
+    policy = ctx.db.get('config/policy').value;
+  for (const p of roster.filter((p) => p.active && p.hasTimesheet !== false && p.joined <= date)) {
+    const path = 'mail/monthly~' + date.slice(0, 7) + '~' + p.id;
+    if (ctx.db.get(path)) continue;
+    const b = balance_(p, policy, getBooks_(ctx.db, p.id).books, date);
+    ctx.db.commit([
+      put_(
+        path,
+        {
+          kind: 'monthly',
+          employee: p.id,
+          date,
+          balances: b,
+          recipients: [p.email],
+          state: 'pending',
+          created: ctx.now(),
+          attempts: 0
+        },
+        null
+      )
+    ]);
   }
 }
-function monthlySummaries_() {const ctx=runtime_();buildSummaries_(ctx,monthStart_(ctx.today()));}
-function mailContent_(ctx,m,p) {
-  const app=ctx.url||'',opening='Hello '+p.name+',\n\n';
-  if(m.kind==='welcome') return {subject:'Your Rubaroo timesheet is ready',body:opening+'Your timesheet is ready. Open it to record your hours, activities and leave.\n\n'+app+'\n\nRubaroo People Team'};
-  if(m.kind==='shortfall') return {subject:'Comp-off exceeds the available balance',body:opening+p.name+' booked '+m.used+' day(s) of comp-off on '+m.date+'.\nBalance before booking: '+m.before+' day(s).\nBalance after booking: '+m.after+' day(s).\n\nReview the entry: '+app+'?employee='+encodeURIComponent(p.id)+'&date='+m.date};
-  return {subject:'Your Rubaroo leave summary for '+m.date.slice(0,7),body:opening+'Your balances on '+m.date+' in days:\nCasual Leave: '+m.balances.casual+'\nCare Leave: '+m.balances.care+'\nComp-off: '+m.balances.comp+'\n\n'+app};
+function monthlySummaries_() {
+  const ctx = runtime_();
+  buildSummaries_(ctx, monthStart_(ctx.today()));
+}
+function mailContent_(ctx, m, p) {
+  const app = ctx.url || '',
+    opening = 'Hello ' + p.name + ',\n\n';
+  const link = app + '?employee=' + encodeURIComponent(p.id),
+    days = (n) => n + ' ' + (Math.abs(n) === 1 ? 'day' : 'days');
+  if (m.kind === 'welcome')
+    return {
+      subject: 'Your Rubaroo timesheet is ready',
+      body:
+        opening +
+        'Open your timesheet to record your hours, activities and leave. Your entries save as you type.\n\n' +
+        link +
+        '\n\nRubaroo People Team'
+    };
+  if (m.kind === 'shortfall')
+    return {
+      subject: 'Comp-off exceeds the available balance',
+      body:
+        opening +
+        'Your booking for ' +
+        m.date +
+        ' uses ' +
+        days(m.used) +
+        ' of comp-off.\nBalance before the change: ' +
+        days(m.before) +
+        '\nBalance after the change: ' +
+        days(m.after) +
+        '\n\nNew earnings automatically cover the outstanding shortfall. Reply to HR if the entry needs a correction.\n\n' +
+        link +
+        '&date=' +
+        m.date
+    };
+  const balances = m.balances,
+    rows = [
+      ['casual', 'Casual Leave'],
+      ['care', 'Care Leave'],
+      ['comp', 'Comp-off']
+    ].map(([k, name]) => {
+      const d = balances.detail?.[k];
+      return (
+        name +
+        ': ' +
+        days(balances[k]) +
+        ' available' +
+        (d ? ' (' + d.earned + ' earned, ' + d.used + ' used this financial year)' : '')
+      );
+    });
+  return {
+    subject: 'Your Rubaroo leave summary for ' + m.date.slice(0, 7),
+    body:
+      opening +
+      'Your leave balances on ' +
+      m.date +
+      '\n\n' +
+      rows.join('\n') +
+      '\n\n' +
+      link +
+      '\n\nReply to the People Team if an entry needs a correction.'
+  };
 }
 function dispatchNotices_() {
-  const ctx=runtime_(),db=ctx.db,roster=db.get('config/roster').value.people;
-  if(db.get('ops/restoreFence'))return;
+  const ctx = runtime_(),
+    db = ctx.db,
+    roster = db.get('config/roster').value.people;
+  if (db.get('ops/restoreFence')) return;
   // An interrupted provider call has an unknown delivery outcome. Review Sent mail
   // before a human retries it; an automatic retry could send a duplicate.
-  for(const r of db.where('mail','state','sending',30)) if(Date.parse(ctx.now())-Date.parse(r.value.claimed)>15*60000)
-    db.commit([put_(r.path,{...r.value,state:'uncertain'},r)]);
-  let quota=MailApp.getRemainingDailyQuota();
-  for(const row of db.where('mail','state','pending',25)) {
-    const m=row.value,p=roster.find(x=>x.id===m.employee);
-    if(!p||(!p.active&&m.kind!=='shortfall')) {db.commit([put_(row.path,{...m,state:'skipped'},row)]);continue;}
-    const recipients=m.kind==='shortfall'?[...new Set([p.email,ctx.hrEmail])]:[p.email];
-    const cc=(m.cc||[]).filter(x=>!recipients.includes(x)),cost=recipients.length+cc.length;
-    if(cost>quota) break;
-    try {db.commit([put_(row.path,{...m,state:'sending',claimed:ctx.now(),attempts:m.attempts+1},row)]);}catch(e){if(e.code==='busy')continue;throw e;}
-    const claimed=db.get(row.path),content=mailContent_(ctx,m,p);
+  for (const r of db.where('mail', 'state', 'sending', 30))
+    if (Date.parse(ctx.now()) - Date.parse(r.value.claimed) > 15 * 60000)
+      db.commit([put_(r.path, { ...r.value, state: 'uncertain' }, r)]);
+  let quota = MailApp.getRemainingDailyQuota();
+  for (const row of db.where('mail', 'state', 'pending', 25)) {
+    const m = row.value,
+      p = roster.find((x) => x.id === m.employee);
+    if (!p || (!p.active && m.kind !== 'shortfall')) {
+      db.commit([put_(row.path, { ...m, state: 'skipped' }, row)]);
+      continue;
+    }
+    const recipients = m.kind === 'shortfall' ? [...new Set([p.email, ctx.hrEmail])] : [p.email];
+    const cc = (m.cc || []).filter((x) => !recipients.includes(x)),
+      cost = recipients.length + cc.length;
+    if (cost > quota) break;
     try {
-      const args={to:recipients.join(','),replyTo:ctx.hrEmail,name:'Rubaroo People Team',...content};
-      if(cc.length) args.cc=cc.join(',');
+      db.commit([
+        put_(row.path, { ...m, state: 'sending', claimed: ctx.now(), attempts: m.attempts + 1 }, row)
+      ]);
+    } catch (e) {
+      if (e.code === 'busy') continue;
+      throw e;
+    }
+    const claimed = db.get(row.path),
+      content = mailContent_(ctx, m, p);
+    try {
+      const args = {
+        to: recipients.join(','),
+        replyTo: ctx.hrEmail,
+        name: 'Rubaroo People Team',
+        ...content
+      };
+      if (cc.length) args.cc = cc.join(',');
       MailApp.sendEmail(args);
-    } catch(e) {db.commit([put_(row.path,{...claimed.value,state:'uncertain',detail:'Review the sender’s Sent mail before retrying.'},claimed)]);continue;}
-    quota-=cost;db.commit([put_(row.path,{...claimed.value,state:'sent',delivered:ctx.now()},claimed)]);
+    } catch (e) {
+      db.commit([
+        put_(
+          row.path,
+          {
+            ...claimed.value,
+            state: 'uncertain',
+            detail: 'Review the sender’s Sent mail before retrying.'
+          },
+          claimed
+        )
+      ]);
+      continue;
+    }
+    quota -= cost;
+    db.commit([put_(row.path, { ...claimed.value, state: 'sent', delivered: ctx.now() }, claimed)]);
   }
-  const progress=PropertiesService.getScriptProperties().getProperty('BACKUP_PROGRESS');
-  if(progress) continueBackup_();
+  const progress = PropertiesService.getScriptProperties().getProperty('BACKUP_PROGRESS');
+  if (progress) continueBackup_();
 }

@@ -11,15 +11,7 @@ jobs:
         with:
           node-version: 22
       - name: Verify source formatting
-        run: |
-          npx --yes prettier@3.6.2 --write "src/*.js" "tools/*.mjs" "tests/*.mjs" "browser-tests/*.mjs" "integration/*.mjs" playwright.config.mjs
-          git diff --binary > "$RUNNER_TEMP/format.patch"
-          git diff --exit-code --quiet
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: source-format-patch
-          path: ${{ runner.temp }}/format.patch
+        run: npx --yes prettier@3.6.2 --check "src/*.js" src/Styles.html "tools/*.mjs" "tests/*.mjs" "browser-tests/*.mjs" "integration/*.mjs" playwright.config.mjs
   browser-and-ledger:
     runs-on: ubuntu-latest
     timeout-minutes: 12

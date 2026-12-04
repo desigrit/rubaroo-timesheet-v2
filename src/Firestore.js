@@ -69,9 +69,10 @@ function firestore_(project) {
       value: unwire_({ mapValue: { fields: d.fields || {} } })
     };
   }
-  function query(collection, extra) {
+  function query(collection, extra, readTime) {
     return send('post', ':runQuery', {
-      structuredQuery: { from: [{ collectionId: collection }], ...extra }
+      structuredQuery: { from: [{ collectionId: collection }], ...extra },
+      ...(readTime ? { readTime } : {})
     })
       .filter((item) => item.document)
       .map((item) => row(item.document));
@@ -112,12 +113,20 @@ function firestore_(project) {
       return query(col, { orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit });
     },
     page(col, token, readTime, limit) {
-      // Firestore's default list order is ascending document name.
-      const args = ['pageSize=' + (limit || 100)];
-      if (token) args.push('pageToken=' + encodeURIComponent(token));
-      if (readTime) args.push('readTime=' + encodeURIComponent(readTime));
-      const res = send('get', '/' + col + '?' + args.join('&'));
-      return { rows: (res.documents || []).map(row), next: res.nextPageToken || '' };
+      const size = limit || 100;
+      const page = query(
+        col,
+        {
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: size + 1,
+          ...(token
+            ? { startAt: { values: [{ referenceValue: root + '/' + token }], before: false } }
+            : {})
+        },
+        readTime
+      );
+      const rows = page.slice(0, size);
+      return { rows, next: page.length > size ? rows[size - 1].path : '' };
     },
     snapshotTime() {
       const r = send('post', ':runQuery', {

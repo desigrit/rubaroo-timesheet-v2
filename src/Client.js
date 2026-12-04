@@ -284,7 +284,7 @@
   function renderSheet(scroll = false) {
     const days = monthDays(S.month),
       p = person(),
-      fy = fiscal_(S.date),
+      fy = fiscal(S.date),
       years = [...new Set([...S.years, fy])].sort((a, b) => b - a);
     const head =
       '<div class="heading"><h1>' +

@@ -79,7 +79,8 @@ function platform() {
   db.snapshotTime = ctx.now;
   lib.runtime_ = () => ctx;
   lib.firestore_ = () => testDb;
-  lib.Session = { getActiveUser: () => ({ getEmail: () => ctx.owner }) };
+  const ownerUser = () => ({ getEmail: () => ctx.owner });
+  lib.Session = { getActiveUser: ownerUser, getEffectiveUser: ownerUser };
   lib.DriveApp = { getFolderById: (id) => dirs.get(id), getFileById: (id) => files.get(id) };
   lib.PropertiesService = {
     getScriptProperties: () => ({
@@ -90,6 +91,7 @@ function platform() {
   };
   lib.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
   lib.Utilities = {
+    formatDate: (date, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(date),
     DigestAlgorithm: { SHA_256: 'sha256' },
     Charset: { UTF_8: 'utf8' },
     computeDigest: (_, s) => [...createHash('sha256').update(s).digest()],
@@ -101,6 +103,27 @@ function platform() {
   lib.MailApp = { getRemainingDailyQuota: () => 1500, sendEmail: (m) => deliveries.push(m) };
   return { ctx, db, call, props, files, dirs, testDb, deliveries };
 }
+test('manual jobs require both the active account and the executing account to be the owner', () => {
+  const { ctx } = platform();
+  const jobs = [
+    lib.initialiseTimesheet,
+    lib.backUpTimesheet,
+    lib.verifyTimesheetRestore,
+    lib.reviewTimesheetHistory,
+    lib.importReviewedTimesheetHistory
+  ];
+  for (const [active, effective] of [
+    ['', ctx.owner],
+    ['staff@example.org', ctx.owner],
+    [ctx.owner, 'another@example.org']
+  ]) {
+    lib.Session = {
+      getActiveUser: () => ({ getEmail: () => active }),
+      getEffectiveUser: () => ({ getEmail: () => effective })
+    };
+    for (const job of jobs) assert.throws(() => job(), /configured Workspace owner/);
+  }
+});
 test('a reviewed historical import crosses April, is repeatable, and sends no onboarding or shortfall mail', () => {
   const { ctx, db, call, props, dirs } = platform(),
     folder = dirs.get(ctx.backupFolder),
@@ -138,11 +161,11 @@ test('a reviewed historical import crosses April, is repeatable, and sends no on
     'LEGACY_REVIEW_FILE_ID',
     folder.createFile('unreviewed.json', JSON.stringify(review)).getId()
   );
-  assert.throws(() => lib.applyLegacyPart_(), /HR must confirm/);
+  assert.throws(() => lib.importReviewedTimesheetHistory(), /HR must confirm/);
   review.approved = true;
   props.set('LEGACY_REVIEW_FILE_ID', folder.createFile('reviewed.json', JSON.stringify(review)).getId());
-  lib.applyLegacyPart_();
-  lib.applyLegacyPart_();
+  lib.importReviewedTimesheetHistory();
+  lib.importReviewedTimesheetHistory();
   const person = call('admin').people.find((p) => p.email === 'archive@example.org');
   assert.equal(db.prefix('entries', person.id + '~').length, 2);
   assert.equal(db.prefix('mail', '').length, mailCount);
@@ -162,15 +185,15 @@ test('a reviewed historical import crosses April, is repeatable, and sends no on
 test('nightly snapshot and isolated restore compare every document and suppress outgoing messages', () => {
   const { db, ctx, props, testDb, dirs, deliveries } = platform();
   const snapshotBefore = db.docs.size;
-  lib.startBackup_();
+  lib.backUpTimesheet();
   const mark = db.get('ops/backup').value,
     dir = dirs.get(mark.folder);
   assert.ok(dir.getFilesByName('manifest.json').hasNext());
   assert.equal(mark.count, snapshotBefore);
   props.set('RESTORE_PROJECT_ID', ctx.project);
-  assert.throws(() => lib.verifyRestore_(), /separate/);
+  assert.throws(() => lib.verifyTimesheetRestore(), /separate/);
   props.set('RESTORE_PROJECT_ID', 'rubaroo-test');
-  lib.verifyRestore_();
+  lib.verifyTimesheetRestore();
   assert.equal(testDb.get('ops/restoreFence').value.mailDisabled, true);
   for (const [id, row] of db.docs)
     if (!id.startsWith('ops/')) assert.deepEqual(testDb.get(id).value, row.value);

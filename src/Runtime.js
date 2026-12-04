@@ -44,7 +44,7 @@ function rpc(method, params) {
     if (typeof method !== 'string') problem_('invalid', 'Unknown action.');
     const ctx = runtime_();
     if (method === 'bootstrap' && email_(ctx.email) === ctx.owner && !ctx.db.get('config/roster'))
-      initializeRubaroo_();
+      initialiseTimesheet();
     const call = appService_(ctx);
     const result = call(method, params);
     return { ok: true, result };
@@ -89,14 +89,17 @@ function bootstrapStore_(ctx) {
   if (!s) writes.push(put_('config/policy', initialPolicy_(), null));
   ctx.db.commit(writes);
 }
-// Private editor entry point. Web clients can only call rpc and doGet.
-function initializeRubaroo_() {
+function ownerContext_() {
   const ctx = runtime_();
   if (
     email_(Session.getEffectiveUser().getEmail()) !== ctx.owner ||
     email_(Session.getActiveUser().getEmail()) !== ctx.owner
   )
-    problem_('forbidden', 'Run setup as the configured Workspace owner.');
+    problem_('forbidden', 'Run this task as the configured Workspace owner.');
+  return ctx;
+}
+function initialiseTimesheet() {
+  const ctx = ownerContext_();
   if (!ctx.backupFolder) {
     const folder = DriveApp.createFolder('Rubaroo Timesheet backups');
     ctx.backupFolder = folder.getId();

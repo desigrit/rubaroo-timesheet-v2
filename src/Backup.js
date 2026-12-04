@@ -9,6 +9,10 @@ function jsonHash_(s) {
 function startBackup_() {
   backupPart_(true);
 }
+function backUpTimesheet() {
+  ownerContext_();
+  startBackup_();
+}
 function continueBackup_() {
   backupPart_(false);
 }
@@ -92,11 +96,11 @@ function backupPart_(start) {
     lock.releaseLock();
   }
 }
-function verifyRestore_() {
-  const ctx = runtime_(),
+function verifyTimesheetRestore() {
+  const ctx = ownerContext_(),
     prop = PropertiesService.getScriptProperties(),
     target = prop.getProperty('RESTORE_PROJECT_ID');
-  if (email_(Session.getActiveUser().getEmail()) !== ctx.owner || !target || target === ctx.project)
+  if (!target || target === ctx.project)
     throw Error('Choose a separate, empty test project and run as the owner.');
   const db = firestore_(target),
     latest = ctx.db.get('ops/backup');
@@ -152,9 +156,9 @@ function verifyRestore_() {
     const r = db.get('config/roster'),
       p = db.get('config/policy');
     if (!r || !p) throw Error('Restored access or policy data is missing.');
-    for (const person of r.value.people)
-      balance_(person, p.value, getBooks_(db, person.id).books, manifest.snapshot.slice(0, 10));
+    const date = Utilities.formatDate(new Date(manifest.snapshot), INDIA_ZONE_, 'yyyy-MM-dd');
+    for (const person of r.value.people) balance_(person, p.value, getBooks_(db, person.id).books, date);
     prop.deleteProperty('RESTORE_PROGRESS');
     console.info('Verified restored documents: ' + state.verified);
-  } else console.info('Run verifyRestore_ again to continue.');
+  } else console.info('Run verifyTimesheetRestore again to continue.');
 }

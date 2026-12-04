@@ -577,7 +577,7 @@
     if (page === 'team') {
       const active = S.people.filter((p) => p.active || hr());
       $('#main').innerHTML =
-        '<h1>Team</h1><div class="surface scroll"><table class="simple"><thead><tr><th>Name</th><th>Role</th><th>Supervisor</th><th>Mentor</th></tr></thead><tbody>' +
+        '<h1>Team</h1><div class="surface scroll"><table class="simple"><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Supervisor</th><th scope="col">Mentor</th></tr></thead><tbody>' +
         active
           .map(
             (p) =>
@@ -607,7 +607,7 @@
       $('#main').innerHTML =
         '<div class="heading"><h1>Leave balances</h1><label>As of <input type="date" id="balance-date" value="' +
         asOf +
-        '"></label></div><div class="surface scroll"><table class="simple nums"><thead><tr><th>Team member</th><th>Casual Leave · days</th><th>Care Leave · days</th><th>Comp-off · days</th><th>Breakdown</th></tr></thead><tbody>' +
+        '"></label></div><div class="surface scroll"><table class="simple nums"><thead><tr><th scope="col">Team member</th><th scope="col">Casual Leave · days</th><th scope="col">Care Leave · days</th><th scope="col">Comp-off · days</th><th scope="col">Breakdown</th></tr></thead><tbody>' +
         data
           .map(
             (r) =>
@@ -668,11 +668,11 @@
           esc(row.person.name) +
           '’s leave</h2><p>Financial year through ' +
           esc(longDate(row.asOf, { day: 'numeric', month: 'long', year: 'numeric' })) +
-          '</p><div class="scroll"><table class="simple nums"><thead><tr><th>Days</th><th>Earned</th><th>Used</th><th>Adjusted</th><th>Available</th></tr></thead><tbody>' +
+          '</p><div class="scroll"><table class="simple nums"><thead><tr><th scope="col">Days</th><th scope="col">Earned</th><th scope="col">Used</th><th scope="col">Adjusted</th><th scope="col">Available</th></tr></thead><tbody>' +
           Object.entries(banks)
             .map(
               ([k, name]) =>
-                '<tr><th>' +
+                '<tr><th scope="row">' +
                 name +
                 '</th><td>' +
                 row.detail[k].earned +

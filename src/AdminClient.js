@@ -109,7 +109,7 @@ function renderAdmin() {
     adButton('inspect-ledger', 'View credits and bookings') +
     adButton('finance', 'Apply correction') +
     '<div class="wide" id="ledger-result"></div></div></details>' +
-    '<details><summary>Email delivery</summary><table class="simple"><thead><tr><th>Email</th><th>Staff member</th><th>State</th><th></th></tr></thead><tbody>' +
+    '<details><summary>Email delivery</summary><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
     a.mail
       .map(
         (m) =>
@@ -299,7 +299,7 @@ async function adminClick(el) {
     } else if (action === 'history') {
       const items = await api('history');
       $('#history').innerHTML =
-        '<table class="simple"><thead><tr><th>When (UTC)</th><th>Who</th><th>Change</th><th>Reason</th></tr></thead><tbody>' +
+        '<table class="simple"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead><tbody>' +
         items
           .map(
             (i) =>

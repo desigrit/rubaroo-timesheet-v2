@@ -281,7 +281,20 @@
   function dateInfo(d) {
     return short(d) + (d === S.today ? ' · Today' : '');
   }
+  function positionDate(row, desiredTop) {
+    const list = row?.closest('.mobile-list, .dates, .scroll');
+    if (!list) return;
+    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const target = desiredTop ?? Math.max(0, (list.clientHeight - row.offsetHeight) / 2);
+    list.scrollTop += top - target;
+  }
   function renderSheet(scroll = false) {
+    const positions = scroll
+      ? []
+      : ['.mobile-list', '.dates', '.desktop-grid .scroll'].map((selector) => [
+          selector,
+          $(selector)?.scrollTop || 0
+        ]);
     const days = monthDays(S.month),
       p = person(),
       fy = fiscal(S.date),
@@ -446,6 +459,10 @@
         .join('') +
       '</div>';
     $('#main').innerHTML = head + monthToolbar() + reason + desktop + mobile;
+    for (const [selector, offset] of positions) {
+      const list = $(selector);
+      if (list) list.scrollTop = offset;
+    }
     if (scroll)
       requestAnimationFrame(() => {
         const el = matchMedia('(max-width:700px)').matches
@@ -453,7 +470,7 @@
           : S.view === 'day'
             ? $('[data-select="' + S.date + '"]')
             : $('[data-row="' + S.date + '"]');
-        el?.scrollIntoView({ block: 'center' });
+        positionDate(el, el?.hasAttribute('data-expand') ? 50 : undefined);
       });
     stateStatus();
     grow();
@@ -679,11 +696,14 @@
     }
     if (el.dataset.select) return goDate(el.dataset.select, false);
     if (el.dataset.expand) {
-      const d = el.dataset.expand;
+      const d = el.dataset.expand,
+        list = el.closest('.mobile-list');
+      const oldTop = el.getBoundingClientRect().top - list.getBoundingClientRect().top;
       S.date = d;
       S.expanded = S.expanded === d ? '' : d;
+      const desiredTop = S.expanded ? Math.min(Math.max(0, oldTop), list.clientHeight / 4) : oldTop;
       renderSheet(false);
-      requestAnimationFrame(() => $('[data-expand="' + d + '"]')?.scrollIntoView({ block: 'nearest' }));
+      positionDate($('[data-expand="' + d + '"]'), desiredTop);
       return;
     }
     if (el.dataset.resolve) {

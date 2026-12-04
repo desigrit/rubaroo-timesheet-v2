@@ -27,6 +27,7 @@ test('mobile expands a day, preserves a draft through a failed network save, and
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?as=staff-one');
   await expect(page.locator('[data-expand="2026-12-04"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await page.locator('[data-expand="2026-12-02"]').click();
   let pause = true;
   await page.route('**/api', async (r) => {
@@ -46,6 +47,13 @@ test('mobile expands a day, preserves a draft through a failed network save, and
   );
   await mkdir('test-results/screens', { recursive: true });
   await page.screenshot({ path: 'test-results/screens/phone-calendar.png' });
+  await page.locator('#jump').fill('2026-12-15');
+  const midmonth = page.locator('[data-expand="2026-12-15"]');
+  await expect(midmonth).toHaveAttribute('aria-expanded', 'true');
+  const before = await midmonth.boundingBox();
+  await midmonth.click();
+  await expect(midmonth).toHaveAttribute('aria-expanded', 'false');
+  expect(Math.abs((await midmonth.boundingBox()).y - before.y)).toBeLessThan(4);
 });
 test('colleagues have a read-only view, HR has access to corrections and roster', async ({ page }) => {
   await page.goto('/?as=staff-two');

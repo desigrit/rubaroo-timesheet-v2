@@ -6,13 +6,16 @@ test('laptop edits two days automatically and opens the selected day in one clic
   await page.goto('/?as=staff-one');
   await expect(page.locator('[data-row="2026-12-04"]')).toHaveClass(/selected/);
   await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
-  await cell(page, '2026-12-02', 'checkOut').fill('17:00');
+  await expect(cell(page, '2026-12-01', 'checkOut')).toHaveValue('4:30 pm');
+  await cell(page, '2026-12-02', 'checkOut').fill('5:00 pm');
   await cell(page, '2026-12-03', 'activities').fill('Ran the school workshop.\nCollected feedback.');
-  await cell(page, '2026-12-03', 'checkIn').fill('09:00');
-  await cell(page, '2026-12-03', 'checkOut').fill('16:30');
+  await cell(page, '2026-12-03', 'checkIn').fill('9:00 am');
+  await cell(page, '2026-12-03', 'checkOut').fill('4:30 pm');
   await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
   await page.reload();
   await expect(cell(page, '2026-12-03', 'activities')).toHaveValue(/Collected feedback/);
+  await expect(cell(page, '2026-12-03', 'checkOut')).toHaveValue('4:30 pm');
+  await expect(page.locator('.sheet [data-total="2026-12-03"]')).toHaveText('07:30');
   await cell(page, '2026-12-03', 'activities').focus();
   await page.getByRole('button', { name: 'Day editor', exact: true }).click();
   await expect(page.locator('.panelhead h2')).toHaveText(/^Thursday,? 3 December$/);
@@ -29,6 +32,7 @@ test('mobile expands a day, preserves a draft through a failed network save, and
   await expect(page.locator('[data-expand="2026-12-04"]')).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await page.locator('[data-expand="2026-12-02"]').click();
+  await expect(page.locator('.mobile-form [data-field=checkIn]')).toHaveValue('9:15 am');
   let pause = true;
   await page.route('**/api', async (r) => {
     if (r.request().postDataJSON()?.method === 'saveDay' && pause) return r.abort();
@@ -61,10 +65,28 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await page.getByRole('button', { name: 'Workshop Coordinator' }).click();
   await expect(page.locator('h1')).toContainText('Workshop Coordinator');
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
+  await expect(page.locator('[data-row="2026-12-01"] .cout')).toHaveText('4:30 pm');
   await page.getByRole('button', { name: 'Leave balances' }).click();
   await expect(page.getByRole('heading', { name: 'Leave balances' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Comp-off · days', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
   await expect(page.getByText('Staff and access')).toBeVisible();
+});
+test('a partial clock edit survives reload and saves only after am or pm is entered', async ({
+  page
+}) => {
+  await page.goto('/?as=staff-one');
+  const time = cell(page, '2026-12-01', 'checkOut');
+  await time.fill('5:15');
+  await time.press('Tab');
+  await expect(time).toHaveAttribute('aria-invalid', 'true');
+  await page.reload();
+  await expect(time).toHaveValue('5:15');
+  await time.fill('5:15 PM');
+  await time.press('Tab');
+  await expect(time).toHaveValue('5:15 pm');
+  await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
+  await page.reload();
+  await expect(time).toHaveValue('5:15 pm');
 });

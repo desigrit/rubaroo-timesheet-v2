@@ -12,6 +12,8 @@ function legacyClock_(v) {
     const n = Math.round((v % 1) * 1440) % 1440;
     return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
   }
+  const clock = readClock_(String(v));
+  if (clock !== null && clock !== '') return clock;
   const m = String(v)
     .trim()
     .match(/^(\d{1,2}):(\d\d)(?::\d\d)?$/);

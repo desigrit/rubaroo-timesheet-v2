@@ -10,7 +10,7 @@
   const pad = (n) => String(n).padStart(2, '0'),
     ISO = (d) => d.toISOString().slice(0, 10),
     utc = (d) => new Date(d + 'T12:00:00Z');
-  const longDate = (d, opts) => utc(d).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+  const longDate = indiaDate_;
   const weekday = (d) => longDate(d, { weekday: 'long' }),
     monthName = (d) => longDate(d, { month: 'long', year: 'numeric' });
   const short = (d) => longDate(d, { day: 'numeric', month: 'short' }),
@@ -41,7 +41,24 @@
     seq: 0,
     monthData: null
   };
-  let queue, flashTimer, tabId;
+  let queue, flashTimer, tabId, clockDraftKey;
+  let clockDrafts = new Map();
+  const isClock = (field) => field === 'checkIn' || field === 'checkOut';
+  const fieldText = (field, value) => (isClock(field) ? displayClock_(value) : value);
+  const clockKey = (d, k) => ident(S.employee, d) + '~' + k;
+  function clockDraft(d, k, text) {
+    const key = clockKey(d, k);
+    if (text === null) {
+      if (!clockDrafts.delete(key)) return;
+    } else clockDrafts.set(key, text);
+    try {
+      if (clockDrafts.size) sessionStorage.setItem(clockDraftKey, JSON.stringify([...clockDrafts]));
+      else sessionStorage.removeItem(clockDraftKey);
+    } catch {
+      // The current editor still holds the draft when browser storage is unavailable.
+    }
+    stateStatus();
+  }
   function announce(msg) {
     const a = $('#announcement');
     a.textContent = msg;
@@ -148,12 +165,25 @@
         esc(
           k === 'leave' && v
             ? (typesOn(d)[v.split(':')[0]] || v) + (v.endsWith(':1') ? ' · half day' : '')
-            : v || '–'
+            : fieldText(k, v) || '–'
         ) +
         '</span>'
       );
-    if (k === 'checkIn' || k === 'checkOut')
-      return '<input type="time" step="60"' + common + ' value="' + esc(v) + '">';
+    if (isClock(k)) {
+      const draft = clockDrafts.get(clockKey(d, k)),
+        example = k === 'checkIn' ? '9:00 am' : '5:00 pm';
+      return (
+        '<input type="text" data-clock="1" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12"' +
+        common +
+        ' placeholder="' +
+        example +
+        '" title="India time, for example ' +
+        example +
+        '" value="' +
+        esc(draft ?? displayClock_(v)) +
+        '">'
+      );
+    }
     if (k === 'leave') return '<select' + common + '>' + leaveOptions(d, v) + '</select>';
     return (
       '<textarea' +
@@ -180,10 +210,10 @@
     const reconstructed = S.entries.get(ident(S.employee, d))?.reconstructed;
     const textTrace = t.allocations?.length
       ? (reconstructed ? 'Reconstructed credit links from ' : 'Credits used from ') +
-        t.allocations.map((c) => c.id + ' (' + c.units / 2 + ' day)').join(', ')
+        t.allocations.map((c) => indiaDate_(c.id) + ' (' + c.units / 2 + ' day)').join(', ')
       : '';
     const settlements = (t.settlements || [])
-      .map((c) => c.units / 2 + ' day applied to ' + c.id)
+      .map((c) => c.units / 2 + ' day applied to ' + indiaDate_(c.id))
       .join(', ');
     return (
       (textTrace ? '<p class="sub">' + esc(textTrace) + '</p>' : '') +
@@ -240,6 +270,9 @@
     if (blocked) {
       label = 'An edit needs attention';
       cls += ' problem';
+    } else if (clockDrafts.size) {
+      label = 'Finish the time, for example 9:05 am';
+      cls += ' pending';
     } else if (queue.items.length) {
       label =
         navigator.onLine === false
@@ -544,9 +577,9 @@
                     '<p>' +
                     esc(k) +
                     '</p><div class="conflictval">Your edit: ' +
-                    esc(i.patch[k]) +
+                    esc(fieldText(k, i.patch[k])) +
                     '<br>Current entry: ' +
-                    esc(i.server?.[k]) +
+                    esc(fieldText(k, i.server?.[k])) +
                     '</div>'
                 )
                 .join('') +
@@ -737,14 +770,29 @@
       onError(err);
     }
   });
-  function handleField(el) {
+  function handleField(el, finished = false) {
     const d = el.dataset.date,
       k = el.dataset.field;
     if (!k || !editable()) return;
+    let value = el.value;
+    if (el.dataset.clock) {
+      value = readClock_(value);
+      if (value === null || (value === '' && !finished)) {
+        clockDraft(d, k, el.value);
+        if (finished && value === null) {
+          el.setAttribute('aria-invalid', 'true');
+          announce('Enter a time with am or pm, for example 9:05 am.');
+        }
+        return;
+      }
+      el.removeAttribute('aria-invalid');
+      clockDraft(d, k, null);
+      if (finished) el.value = displayClock_(value);
+    }
     const before = fields(d)[k];
-    if (before === el.value) return;
+    if (before === value) return;
     paintSelection(d);
-    queue.edit(S.employee, d, k, el.value, before, S.reason);
+    queue.edit(S.employee, d, k, value, before, S.reason);
     const v = fields(d);
     for (const o of all('[data-total="' + d + '"]')) o.textContent = duration(v) || '–';
     for (const o of all('[data-used="' + d + '"]'))
@@ -763,7 +811,7 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     let task;
-    if (t.dataset.field) return handleField(t);
+    if (t.dataset.field) return handleField(t, true);
     if (t.id === 'fy') {
       const month = Number(S.month.slice(5));
       task = goDate(String(Number(t.value) + (month < 4 ? 1 : 0)) + '-' + S.month.slice(5) + '-01');
@@ -840,6 +888,12 @@
         removeItem: () => {}
       };
     }
+    clockDraftKey = 'rubaroo.clocks.' + b.domain + '.' + b.actor.id;
+    try {
+      clockDrafts = new Map(JSON.parse(sessionStorage.getItem(clockDraftKey) || '[]'));
+    } catch {
+      clockDrafts = new Map();
+    }
     const prefix = 'rubaroo.drafts.' + b.domain + '.' + b.actor.id + '.',
       key = prefix + tabId;
     queue = new DraftQueue({
@@ -866,7 +920,13 @@
           }
           const v = fields(i.date);
           for (const el of all('[data-date="' + i.date + '"][data-field]'))
-            if (el !== document.activeElement) el.value = v[el.dataset.field] || '';
+            if (el !== document.activeElement) {
+              const k = el.dataset.field;
+              el.value =
+                (isClock(k) ? clockDrafts.get(clockKey(i.date, k)) : undefined) ??
+                fieldText(k, v[k]) ??
+                '';
+            }
         }
       }
     });

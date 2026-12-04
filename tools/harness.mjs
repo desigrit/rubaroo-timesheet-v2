@@ -1,7 +1,7 @@
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-const names = ['Ledger', 'Service', 'Backup', 'Migration', 'Runtime', 'Firestore'];
+const names = ['LocalTime', 'Ledger', 'Service', 'Backup', 'Migration', 'Runtime', 'Firestore'];
 const source = names
   .map((n) => readFileSync(new URL('../src/' + n + '.js', import.meta.url), 'utf8'))
   .join('\n');

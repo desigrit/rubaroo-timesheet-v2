@@ -4,6 +4,27 @@ import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { harness, lib, MemoryStore } from '../tools/harness.mjs';
 
+test('India time observes the local date boundary and preserves noon, midnight and legacy clock values', () => {
+  assert.equal(lib.displayClock_('00:05'), '12:05 am');
+  assert.equal(lib.displayClock_('12:05'), '12:05 pm');
+  assert.equal(lib.readClock_('12:05 a.m.'), '00:05');
+  assert.equal(lib.readClock_('12 pm'), '12:00');
+  assert.equal(lib.readClock_('9:05 PM'), '21:05');
+  assert.equal(lib.readClock_('9:05'), null);
+  assert.equal(lib.readClock_('13:00 pm'), null);
+  assert.equal(lib.legacyClock_('5:15 pm'), '17:15');
+  assert.equal(lib.legacyClock_('17:15'), '17:15');
+  assert.match(lib.indiaTimestamp_('2026-03-31T18:30:00Z'), /1 Apr 2026,? 12:00 am IST/);
+  assert.match(lib.indiaTimestamp_('2026-04-01T06:30:00Z'), /1 Apr 2026,? 12:00 pm IST/);
+  const message = lib.mailContent_(
+    { url: 'https://example.org' },
+    { kind: 'shortfall', date: '2026-04-01', used: 1, before: 0, after: -1 },
+    { id: 'one', name: 'Staff' }
+  );
+  assert.match(message.body, /booking for 1 Apr 2026/);
+  assert.match(message.body, /date=2026-04-01/);
+});
+
 function platform() {
   const { ctx, db, call } = harness(),
     props = new Map(),

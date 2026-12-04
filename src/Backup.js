@@ -29,7 +29,7 @@ function backupPart_(start) {
       if (!start) return;
       const snapshot = ctx.db.snapshotTime(),
         folder = DriveApp.getFolderById(ctx.backupFolder).createFolder(
-          'Timesheet ' + snapshot.replace(/[:.]/g, '-')
+          'Timesheet ' + indiaTimestamp_(snapshot).replace(/:/g, '-')
         );
       state = { folder: folder.getId(), snapshot, index: 0, token: '', part: 0, count: 0 };
       prop.setProperty('BACKUP_PROGRESS', JSON.stringify(state));

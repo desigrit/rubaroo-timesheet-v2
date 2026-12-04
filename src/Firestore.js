@@ -112,7 +112,8 @@ function firestore_(project) {
       return query(col, { orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit });
     },
     page(col, token, readTime, limit) {
-      const args = ['pageSize=' + (limit || 100), 'orderBy=__name__'];
+      // Firestore's default list order is ascending document name.
+      const args = ['pageSize=' + (limit || 100)];
       if (token) args.push('pageToken=' + encodeURIComponent(token));
       if (readTime) args.push('readTime=' + encodeURIComponent(readTime));
       const res = send('get', '/' + col + '?' + args.join('&'));
@@ -122,7 +123,8 @@ function firestore_(project) {
       const r = send('post', ':runQuery', {
         structuredQuery: { from: [{ collectionId: 'config' }], limit: 1 }
       });
-      return r[r.length - 1].readTime;
+      // Snapshot reads accept at most microsecond precision.
+      return r[r.length - 1].readTime.replace(/(\.\d{6})\d+(?=Z$)/, '$1');
     },
     commit(writes) {
       if (!writes.length) return;

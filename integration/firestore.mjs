@@ -26,6 +26,9 @@ test('production REST adapter atomically persists records, rejects stale writes 
         { encoding: 'utf8' }
       );
       const end = out.lastIndexOf('\n');
+      if (Number(out.slice(end + 1)) >= 400 && Number(out.slice(end + 1)) !== 404) {
+        console.info('Emulator response:', op.method, url.split('/documents').at(-1), out.slice(0, end));
+      }
       return {
         getResponseCode: () => Number(out.slice(end + 1)),
         getContentText: () => out.slice(0, end)
@@ -64,8 +67,11 @@ test('production REST adapter atomically persists records, rejects stale writes 
     page = db.page('entries', '', snapshot, 1);
   assert.equal(page.rows.length, 1);
   assert.ok(page.next);
+  save('2026-04-10', { activities: 'Written after the backup began' });
   const rest = db.page('entries', page.next, snapshot, 1);
   assert.equal(rest.rows.length, 1);
+  const tail = rest.next ? db.page('entries', rest.next, snapshot, 1).rows : [];
+  assert.equal(tail.length, 0);
   assert.throws(() => db.commit([{ path: 'config/roster', token: null, value: { people: [] } }]));
   assert.equal(db.get('config/roster').value.people.length, 2);
 });

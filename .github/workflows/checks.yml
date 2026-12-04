@@ -13,7 +13,7 @@ jobs:
       - name: Verify source formatting
         run: npx --yes prettier@3.6.2 --check "src/*.js" src/Styles.html "tools/*.mjs" "tests/*.mjs" "browser-tests/*.mjs" "integration/*.mjs" playwright.config.mjs
   browser-and-ledger:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

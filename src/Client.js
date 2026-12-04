@@ -208,15 +208,18 @@
   }
   function traceNotes(d) {
     const t = S.monthData.traces[d] || {};
-    const reconstructed = S.entries.get(ident(S.employee, d))?.reconstructed;
+    const entry = S.entries.get(ident(S.employee, d));
     const textTrace = t.allocations?.length
-      ? (reconstructed ? 'Reconstructed credit links from ' : 'Credits used from ') +
+      ? (entry?.reconstructed ? 'Reconstructed credit links from ' : 'Credits used from ') +
         t.allocations.map((c) => indiaDate_(c.id) + ' (' + c.units / 2 + ' day)').join(', ')
       : '';
     const settlements = (t.settlements || [])
       .map((c) => c.units / 2 + ' day applied to ' + indiaDate_(c.id))
       .join(', ');
     return (
+      (entry?.assignedCarryDate
+        ? '<p class="sub">Rubaroo assigned this date for a comp-off credit carried forward from the previous financial year.</p>'
+        : '') +
       (textTrace ? '<p class="sub">' + esc(textTrace) + '</p>' : '') +
       (t.shortfall ? '<p class="sub">Shortfall when booked: ' + t.shortfall / 2 + ' day.</p>' : '') +
       (settlements ? '<p class="sub">' + esc(settlements) + '</p>' : '')

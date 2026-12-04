@@ -181,7 +181,8 @@ function verifyTimesheetTransfer() {
   const holidays = ctx.db.get('config/policy').value.holidays;
   for (const [date, label] of Object.entries(review.holidays))
     if (holidays[date] !== label) throw Error('A source holiday differs on ' + date);
-  let entries = 0;
+  let entries = 0,
+    assignedCarryDates = 0;
   for (const p of review.people) {
     const actor = roster.find((x) => x.email === p.email);
     if (!actor || actor.active !== p.active)
@@ -201,6 +202,7 @@ function verifyTimesheetTransfer() {
           !original.sources.every((ref) => actual.sources.some((v) => equalObjects_(v, ref)))
         )
           throw Error('A dated entry differs for ' + p.name + ' on ' + date);
+        if (original.sources.some((ref) => ref.assignedCarryDate === date)) assignedCarryDates++;
       });
     }
     entries += dates.length;
@@ -213,6 +215,7 @@ function verifyTimesheetTransfer() {
     values: plan.index.values,
     cells: plan.index.cells,
     issues: plan.index.issues.length,
+    assignedCarryDates,
     holidays: Object.keys(review.holidays).length,
     verified: ctx.now()
   };

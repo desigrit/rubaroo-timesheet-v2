@@ -190,7 +190,7 @@ async function openSourceWorkbooks() {
   const issues = S.sourceBooks[0].issues;
   view.innerHTML =
     (issues.length
-      ? '<h3>Rows for HR to check</h3><ul>' +
+      ? '<h3>Source row notes</h3><ul>' +
         issues
           .map(
             (i) =>

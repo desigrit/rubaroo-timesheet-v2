@@ -211,6 +211,7 @@ test('the complete source snapshot, undated credits, hidden tabs and working ent
   const [state] = db.prefix('imports', '');
   assert.equal(state.value.verification.entries, 2);
   assert.equal(state.value.verification.issues, 1);
+  assert.equal(state.value.verification.assignedCarryDates, 0);
   assert.equal(state.value.verification.tabs, 5);
   assert.equal(db.prefix('mail', '').length, notices);
   const [archive] = call('sourceWorkbooks');
@@ -255,7 +256,7 @@ test('a reviewed historical import crosses April, is repeatable, and sends no on
             earned: 1,
             fields: { ...fields, checkIn: '09:00', checkOut: '12:30' },
             sources: [
-              { file: 'prior', row: 11 },
+              { file: 'prior', row: 11, assignedCarryDate: '2026-03-28', originalDateBlank: true },
               { file: 'current', row: 2 }
             ]
           },
@@ -281,7 +282,10 @@ test('a reviewed historical import crosses April, is repeatable, and sends no on
   assert.equal(db.prefix('entries', person.id + '~').length, 2);
   assert.equal(db.prefix('mail', '').length, mailCount);
   assert.equal(call('ledger', { employee: person.id, date: '2026-04-02' }).comp, -0.5);
+  const march = call('month', { employee: person.id, month: '2026-03' });
+  assert.equal(march.entries[0].assignedCarryDate, true);
   const month = call('month', { employee: person.id, month: '2026-04' });
+  assert.equal(month.entries[0].assignedCarryDate, false);
   assert.equal(month.entries[0].reconstructed, true);
   call('finance', {
     employee: person.id,

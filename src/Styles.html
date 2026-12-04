@@ -239,6 +239,7 @@
   }
   .sheet {
     width: 100%;
+    min-width: 1150px;
     border-collapse: collapse;
     font-size: 0.92rem;
     table-layout: fixed;
@@ -264,6 +265,10 @@
   }
   .sheet .cout {
     background: var(--out);
+  }
+  .sheet td.cin,
+  .sheet td.cout {
+    padding-inline: 4px;
   }
   .sheet .act {
     background: var(--activity);
@@ -583,9 +588,6 @@
     }
     nav {
       gap: 2px;
-    }
-    .sheet {
-      min-width: 1000px;
     }
     .editor {
       grid-template-columns: 165px 1fr;

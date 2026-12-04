@@ -378,9 +378,7 @@
         .join('');
       desktop =
         '<div class="surface desktop-grid"><div class="scroll"><table class="sheet"><colgroup>' +
-        [11, 7.8, 7.8, 7.5, 24, 11, 6.25, 6.25, 18.4]
-          .map((w) => '<col style="width:' + w + '%">')
-          .join('') +
+        [11, 9, 9, 7.5, 23, 11, 6.25, 6.25, 17].map((w) => '<col style="width:' + w + '%">').join('') +
         '</colgroup><thead><tr>' +
         [
           'Date / day',

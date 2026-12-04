@@ -1,0 +1,62 @@
+# Rubaroo Timesheet
+
+A Google Workspace timesheet for Rubaroo. The desktop calendar opens on today in India. Staff can edit several dates in place or open a larger day editor. On a phone, tapping a date expands it in the calendar. Timesheet edits save automatically.
+
+## Run the development version
+
+Use Node.js 22 or later. The development server runs the same app service and client as the Workspace deployment with an in-memory database and sample accounts.
+
+```sh
+npm run build
+npm test
+npm run dev
+```
+
+Open http://127.0.0.1:4173 on your development machine. The sample staff calendar is at /?as=staff-one and the HR view at /?as=hr-team. Development accounts exist only in the loopback development server. To run the isolated browser suite, use npm ci, install Playwright Chromium, then run npm run test:browser.
+
+## Set up the Workspace deployment
+
+Use a Rubaroo-managed owner account. The deployment runs as that account and accepts only signed-in accounts in its Workspace domain. The server checks the active roster and permissions on every request, including autosave.
+
+1. Create or select an organisation-owned Google Cloud project. Create its first Firestore **Standard** database in Native mode with ID (default), on the Firebase **Spark** plan. Keep billing disabled for the free launch. Enable the Firestore API. Enable the Google Sheets API for migration. Apply the deny-by-default client rules from firestore.rules. The server uses the Workspace owner's IAM identity. That identity needs permission to read and write Firestore documents, such as the Datastore User role.
+2. Create a dedicated standalone Apps Script project under the Workspace owner. Use the Apps Script project settings to link it to the standard Cloud project by project number. Configure internal Google Auth Platform consent for the Workspace organisation if required. The Apps Script manifest lists the scopes for Firestore, Workspace identity, Drive backups, email, clock triggers and read-only spreadsheet import.
+3. Build with npm run build, or download the release package. For an editor installation, paste **RubarooTimesheet.gs** from the release into the script editor and replace appsscript.json with the release manifest. The ZIP contains the same release separated into Apps Script source and HTML files for clasp or API deployment.
+4. In Apps Script **Project settings → Script properties**, set PROJECT_ID, WORKSPACE_DOMAIN, OWNER_EMAIL and HR_EMAIL. WELCOME_CC is an optional comma-separated list. BACKUP_FOLDER_ID can identify an existing folder restricted to Rubaroo's owner and permitted maintainers. If omitted, setup creates a private folder in the owner's Drive. Give the second maintainer appropriate access.
+5. Run initializeRubaroo_ from the editor as the owner and authorise the Google scopes. Deploy a versioned web app, executing as the deploying user and accessible within the Workspace domain. Open its /exec URL as the owner. Setup creates the owner roster entry, rules and scheduled jobs. Set APP_URL if a deployment-specific link is needed. Additional staff get access through HR and operations. Verify same-domain identity with an ordinary Workspace account before inviting staff.
+6. Check staff and HR permissions, interrupted autosaves, month-end balances and a restore into a separate test project. Confirm HR's starting allowances and historical balances before importing live records.
+
+The command-line deployment accepts owner-authorized Google OAuth credentials through GOOGLE_ACCESS_TOKEN, or GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. The token needs userinfo.email, script.projects and script.deployments scopes. Enable the Apps Script API for the OAuth project and the owner's Apps Script API setting. Set RUBAROO_PROJECT_ID, RUBAROO_WORKSPACE_DOMAIN, RUBAROO_OWNER_EMAIL and RUBAROO_HR_EMAIL. Supply RUBAROO_SCRIPT_ID for the dedicated script and RUBAROO_DEPLOYMENT_ID for an existing web app. Run npm run deploy. The command records the script, deployment and URL in the ignored .runtime/deployment.json file. Keep that journal for future updates. A new version updates the existing deployment URL.
+
+## Timesheets and access
+
+The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
+
+Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on the dashboard. An owner can enable a personal timesheet for that account in Staff and access. An archived employee loses access and their previous records remain available to HR.
+
+Autosave groups nearby keystrokes for each date. Pending edits survive date changes and, when browser storage is available, a reload in the same browser. The app distinguishes pending edits, confirmed saves and conflicts. Different fields edited by two people can merge. For a conflicting field, the editor shows both versions and lets the writer choose. The service stores a receipt for each committed change and checks database versions during concurrent updates.
+
+## Leave, comp-off and email
+
+Care Leave accrues monthly from joining. Casual Leave accrues after probation. HR maintains annual allowances, joining dates, hard thresholds, holidays and effective dates. Saved historical earnings retain the rule applied to them. Staff can enter full or half days of leave. The shared team Dashboard is HR's month-end report.
+
+A booking uses the oldest eligible comp-off credits on the leave date. Credits retain their original 60-day window across 1 April. New earnings settle earlier shortfalls before becoming available. A correction to a full day restores the exact unused part of the original credits. HR can adjust balances and correct credit or settlement allocations. The ledger, entries, audit records and notification request are committed together.
+
+Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. On the first of the month, each active staff member receives their dated balances with replies directed to HR. The HR screen shows delivery state. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
+
+## Historical migration
+
+Set LEGACY_SHEET_IDS to the source workbook IDs, oldest first. Run reviewLegacy_ as the owner. It creates a private JSON review file in the restricted Drive folder and leaves source workbooks unchanged. It matches staff by Workspace email and actual dates. It retains source row references and lists conflicting copies, missing earning dates and unrecognised leave entries for HR. An identical historical credit repeated in two years counts once.
+
+HR reviews the dated entries, opening credits, remaining amounts, shortfalls, original reference rows and Dashboard figures. Unresolved rows stay in the review file. In that file, confirm records to import and set approved to true. Set LEGACY_REVIEW_FILE_ID to the reviewed file ID and run applyLegacyPart_. Rerun it until the import reports completion. It resumes from the last committed group and suppresses historical email. HR can record verified opening adjustments and correct reconstructed allocations. The source workbooks and review file remain the evidence for historic links that were never recorded.
+
+## Backup and recovery
+
+An Apps Script job starts a dated Drive backup nightly. It pages through a consistent Firestore snapshot, compresses document batches, records SHA-256 checksums and writes the manifest last. The HR screen shows the last completed copy. A maintainer can run startBackup_ from the editor and continueBackup_ for an interrupted run.
+
+To verify recovery, create an empty Firestore Standard database in a separate test Google Cloud project. Grant the owner access and set RESTORE_PROJECT_ID. Run verifyRestore_ until all parts are verified. The routine checks every restored document against its source, verifies the roster and policy, and calculates balances from the restored records. A restore fence disables outgoing mail in the test database. Retain the verified Drive copy independently of deployment ownership.
+
+Workspace covers the web app, email and Drive. Firestore's free quota covers one database per project, 1 GiB of storage, 50,000 reads per day and 20,000 writes per day. Nightly backup reads, historical records and audit growth count toward those limits. A restore recovers through the last completed copy. [Firestore quotas](https://firebase.google.com/docs/firestore/quotas) · [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas)
+
+## Release
+
+The GitHub checks run ledger and autosave tests, a browser suite at laptop and phone sizes, and production REST requests against the isolated Firestore emulator. A version tag publishes the Apps Script ZIP, single-file edition and manifest to GitHub Releases. Update the existing Workspace deployment with the new version to retain staff links.

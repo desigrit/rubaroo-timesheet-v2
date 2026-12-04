@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { harness, lib, MemoryStore } from '../tools/harness.mjs';
+
+function platform() {
+  const { ctx, db, call } = harness(),
+    props = new Map(),
+    files = new Map(),
+    dirs = new Map(),
+    testDb = new MemoryStore(),
+    deliveries = [];
+  let n = 0;
+  const blob = (b) => ({
+    b: Buffer.from(b),
+    getDataAsString() {
+      return this.b.toString();
+    }
+  });
+  const iter = (list) => {
+    let i = 0;
+    return { hasNext: () => i < list.length, next: () => list[i++] };
+  };
+  function folder() {
+    const children = [],
+      id = 'dir' + ++n;
+    const f = {
+      getId: () => id,
+      getName: () => id,
+      createFolder: folder,
+      getFiles: () => iter(children),
+      getFilesByName: (name) => iter(children.filter((x) => x.getName() === name)),
+      createFile(first, content) {
+        const name = typeof first === 'string' ? first : first.name;
+        const data = typeof first === 'string' ? blob(content) : first;
+        const id = 'file' + ++n;
+        let desc = '';
+        const file = {
+          getId: () => id,
+          getName: () => name,
+          getBlob: () => data,
+          setDescription: (s) => {
+            desc = s;
+          },
+          getDescription: () => desc
+        };
+        files.set(id, file);
+        children.push(file);
+        return file;
+      }
+    };
+    dirs.set(id, f);
+    return f;
+  }
+  const root = folder();
+  ctx.backupFolder = root.getId();
+  db.snapshotTime = ctx.now;
+  lib.runtime_ = () => ctx;
+  lib.firestore_ = () => testDb;
+  lib.Session = { getActiveUser: () => ({ getEmail: () => ctx.owner }) };
+  lib.DriveApp = { getFolderById: (id) => dirs.get(id), getFileById: (id) => files.get(id) };
+  lib.PropertiesService = {
+    getScriptProperties: () => ({
+      getProperty: (k) => props.get(k),
+      setProperty: (k, v) => props.set(k, v),
+      deleteProperty: (k) => props.delete(k)
+    })
+  };
+  lib.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  lib.Utilities = {
+    DigestAlgorithm: { SHA_256: 'sha256' },
+    Charset: { UTF_8: 'utf8' },
+    computeDigest: (_, s) => [...createHash('sha256').update(s).digest()],
+    newBlob: (s) => blob(s),
+    gzip: (b, name) => Object.assign(blob(gzipSync(b.b)), { name }),
+    ungzip: (b) => blob(gunzipSync(b.b))
+  };
+  lib.MimeType = { PLAIN_TEXT: 'text/plain' };
+  lib.MailApp = { getRemainingDailyQuota: () => 1500, sendEmail: (m) => deliveries.push(m) };
+  return { ctx, db, call, props, files, dirs, testDb, deliveries };
+}
+test('a reviewed historical import crosses April, is repeatable, and sends no onboarding or shortfall mail', () => {
+  const { ctx, db, call, props, dirs } = platform(),
+    folder = dirs.get(ctx.backupFolder),
+    mailCount = db.prefix('mail', '').length;
+  const fields = { checkIn: '', checkOut: '', activities: 'Fieldwork', reflection: '', leave: '' };
+  const review = {
+    schema: 1,
+    approved: false,
+    holidays: {},
+    people: [
+      {
+        name: 'Archive Example',
+        email: 'archive@example.org',
+        joined: '2025-01-01',
+        active: true,
+        days: {
+          '2026-03-28': {
+            earned: 1,
+            fields: { ...fields, checkIn: '09:00', checkOut: '12:30' },
+            sources: [
+              { file: 'prior', row: 11 },
+              { file: 'current', row: 2 }
+            ]
+          },
+          '2026-04-02': {
+            earned: 0,
+            fields: { ...fields, leave: 'comp:2' },
+            sources: [{ file: 'current', row: 7 }]
+          }
+        }
+      }
+    ]
+  };
+  props.set(
+    'LEGACY_REVIEW_FILE_ID',
+    folder.createFile('unreviewed.json', JSON.stringify(review)).getId()
+  );
+  assert.throws(() => lib.applyLegacyPart_(), /HR must confirm/);
+  review.approved = true;
+  props.set('LEGACY_REVIEW_FILE_ID', folder.createFile('reviewed.json', JSON.stringify(review)).getId());
+  lib.applyLegacyPart_();
+  lib.applyLegacyPart_();
+  const person = call('admin').people.find((p) => p.email === 'archive@example.org');
+  assert.equal(db.prefix('entries', person.id + '~').length, 2);
+  assert.equal(db.prefix('mail', '').length, mailCount);
+  assert.equal(call('ledger', { employee: person.id, date: '2026-04-02' }).comp, -0.5);
+  const month = call('month', { employee: person.id, month: '2026-04' });
+  assert.equal(month.entries[0].reconstructed, true);
+  call('finance', {
+    employee: person.id,
+    date: '2026-04-02',
+    kind: 'usePlan',
+    plan: [{ id: '2026-03-28', units: 1 }],
+    request: 'verify-original',
+    reason: 'Checked original dated register'
+  });
+  assert.equal(call('month', { employee: person.id, month: '2026-04' }).entries[0].reconstructed, false);
+});
+test('nightly snapshot and isolated restore compare every document and suppress outgoing messages', () => {
+  const { db, ctx, props, testDb, dirs, deliveries } = platform();
+  const snapshotBefore = db.docs.size;
+  lib.startBackup_();
+  const mark = db.get('ops/backup').value,
+    dir = dirs.get(mark.folder);
+  assert.ok(dir.getFilesByName('manifest.json').hasNext());
+  assert.equal(mark.count, snapshotBefore);
+  props.set('RESTORE_PROJECT_ID', ctx.project);
+  assert.throws(() => lib.verifyRestore_(), /separate/);
+  props.set('RESTORE_PROJECT_ID', 'rubaroo-test');
+  lib.verifyRestore_();
+  assert.equal(testDb.get('ops/restoreFence').value.mailDisabled, true);
+  for (const [id, row] of db.docs)
+    if (!id.startsWith('ops/')) assert.deepEqual(testDb.get(id).value, row.value);
+  lib.runtime_ = () => ({ ...ctx, db: testDb });
+  lib.dispatchNotices_();
+  assert.equal(deliveries.length, 0);
+});
+test('provider acknowledgement is recorded once and ambiguous send failures require explicit review', () => {
+  const { db, ctx, call, deliveries } = platform();
+  lib.dispatchNotices_();
+  assert.equal(deliveries.length, 3);
+  lib.dispatchNotices_();
+  assert.equal(deliveries.length, 3);
+  lib.buildSummaries_(ctx, '2026-12-01');
+  lib.MailApp.sendEmail = () => {
+    throw Error('Provider interrupted');
+  };
+  lib.dispatchNotices_();
+  const uncertain = db.where('mail', 'state', 'uncertain');
+  assert.equal(uncertain.length, 3);
+  const id = uncertain[0].path.slice(5);
+  assert.throws(() => call('retryMail', { id }), /Check sent mail/);
+  call('retryMail', { id, checked: true });
+  lib.MailApp.sendEmail = (m) => deliveries.push(m);
+  lib.dispatchNotices_();
+  assert.equal(db.get('mail/' + id).value.state, 'sent');
+  assert.equal(deliveries.length, 4);
+});

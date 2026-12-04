@@ -1,0 +1,54 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+const root = fileURLToPath(new URL('../', import.meta.url)),
+  out = path.join(root, 'dist', 'apps-script');
+await mkdir(out, { recursive: true });
+const read = (f) => readFile(path.join(root, f), 'utf8');
+const write = (f, v) => writeFile(path.join(out, f), v);
+const modules = ['Ledger', 'Firestore', 'Service', 'Runtime', 'Backup', 'Migration'];
+for (const name of modules) await write(name + '.gs', await read('src/' + name + '.js'));
+for (const name of ['Index', 'Styles']) await write(name + '.html', await read('src/' + name + '.html'));
+const autosave = await read('src/Autosave.js'),
+  admin = await read('src/AdminClient.js'),
+  client = (await read('src/Client.js')).replace('__ADMIN_CODE__', () => admin);
+await write('Autosave.html', '<script>\n' + autosave + '\n</script>');
+await write('Client.html', '<script>\n' + client + '\n</script>');
+await write('appsscript.json', await read('appsscript.json'));
+const config = {};
+for (const k of [
+  'PROJECT_ID',
+  'OWNER_EMAIL',
+  'WORKSPACE_DOMAIN',
+  'HR_EMAIL',
+  'BACKUP_FOLDER_ID',
+  'WELCOME_CC'
+])
+  if (process.env['RUBAROO_' + k]) config[k] = process.env['RUBAROO_' + k];
+await write('Installation.gs', 'const INSTALLATION_ = ' + JSON.stringify(config, null, 2) + ';\n');
+const parts = {
+  Styles: await read('src/Styles.html'),
+  Autosave: '<script>' + autosave + '</script>',
+  Client: '<script>' + client + '</script>'
+};
+const html = (await read('src/Index.html')).replace(
+  /<\?!= include_\('(\w+)'\); \?>/g,
+  (_, name) => parts[name]
+);
+await writeFile(path.join(root, 'dist', 'index.html'), html);
+new vm.Script(autosave + '\n' + client);
+const single = [];
+for (const n of modules) {
+  let js = await read('src/' + n + '.js');
+  single.push(js);
+}
+const bundle =
+  'const INSTALLATION_ = ' +
+  JSON.stringify(config) +
+  ';\nconst RUBAROO_HTML_ = ' +
+  JSON.stringify(html) +
+  ';\n' +
+  single.join('\n');
+new vm.Script(bundle);
+await writeFile(path.join(root, 'dist', 'RubarooTimesheet.gs'), bundle);

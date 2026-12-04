@@ -134,7 +134,7 @@ function renderAdmin() {
     '<details><summary>Correction history</summary><button data-admin="history">Show recent changes</button><div id="history"></div></details><details><summary>Nightly backup</summary><p>' +
     esc(
       a.backup?.completed
-        ? 'Last completed backup: ' + a.backup.completed
+        ? 'Last completed backup: ' + indiaTimestamp_(a.backup.completed)
         : 'The first backup has not completed.'
     ) +
     '</p></details></div>';
@@ -250,11 +250,11 @@ async function adminClick(el) {
               .map(
                 (x) =>
                   '<p>' +
-                  esc(x.id) +
+                  esc(indiaDate_(x.id)) +
                   ' · ' +
                   x.left / 2 +
                   ' day' +
-                  (x.expires ? ' · expires ' + esc(x.expires) : '') +
+                  (x.expires ? ' · expires ' + esc(indiaDate_(x.expires)) : '') +
                   '</p>'
               )
               .join('')
@@ -268,12 +268,12 @@ async function adminClick(el) {
           .map(
             ([id, t]) =>
               '<p>' +
-              esc(id) +
+              esc(indiaDate_(id)) +
               ' · ' +
               esc(
                 t.allocations
                   .concat(t.settlements)
-                  .map((x) => x.id + ' (' + x.units / 2 + ' day)')
+                  .map((x) => indiaDate_(x.id) + ' (' + x.units / 2 + ' day)')
                   .join(', ')
               ) +
               '</p>'
@@ -299,18 +299,18 @@ async function adminClick(el) {
     } else if (action === 'history') {
       const items = await api('history');
       $('#history').innerHTML =
-        '<table class="simple"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Who</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead><tbody>' +
+        '<table class="simple"><thead><tr><th scope="col">When (IST)</th><th scope="col">Who</th><th scope="col">Change</th><th scope="col">Reason</th></tr></thead><tbody>' +
         items
           .map(
             (i) =>
               '<tr><td>' +
-              esc(i.at.slice(0, 16).replace('T', ' ')) +
+              esc(indiaTimestamp_(i.at)) +
               '</td><td>' +
               esc(S.admin.people.find((p) => p.id === i.actor)?.name || i.actor) +
               '</td><td>' +
               esc(i.kind) +
               ' ' +
-              esc(i.date) +
+              esc(indiaDate_(i.date)) +
               ' ' +
               esc((i.changes || []).map((c) => c.field).join(', ')) +
               historyDetail(i) +
@@ -350,17 +350,17 @@ function historyDetail(item) {
           t.earned / 2 + ' earned',
           t.used / 2 + ' used',
           t.shortfall / 2 + ' uncovered',
-          ...t.allocations.map((x) => x.units / 2 + ' from ' + x.id),
-          ...t.settlements.map((x) => x.units / 2 + ' settled ' + x.id)
+          ...t.allocations.map((x) => x.units / 2 + ' from ' + indiaDate_(x.id)),
+          ...t.settlements.map((x) => x.units / 2 + ' settled ' + indiaDate_(x.id))
         ].join(' · ');
   const daily = (item.changes || []).map(
     (c) =>
       '<p><b>' +
       esc(c.field) +
       '</b><br>Before: ' +
-      esc(c.before || 'Empty') +
+      esc(fieldText(c.field, c.before) || 'Empty') +
       '<br>After: ' +
-      esc(c.after || 'Empty') +
+      esc(fieldText(c.field, c.after) || 'Empty') +
       '</p>'
   );
   const ledger = (item.ledgerChanges || []).map(

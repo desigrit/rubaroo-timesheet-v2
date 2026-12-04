@@ -19,7 +19,7 @@ function runtime_() {
     project: prop.PROJECT_ID,
     backupFolder: prop.BACKUP_FOLDER_ID || '',
     url: prop.APP_URL || ScriptApp.getService().getUrl(),
-    today: () => Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd'),
+    today: () => Utilities.formatDate(new Date(), INDIA_ZONE_, 'yyyy-MM-dd'),
     now: () => new Date().toISOString(),
     hash: (s) =>
       Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8)
@@ -112,14 +112,14 @@ function initializeRubaroo_() {
       .timeBased()
       .everyDays(1)
       .atHour(2)
-      .inTimezone('Asia/Kolkata')
+      .inTimezone(INDIA_ZONE_)
       .create();
   if (!existing.has('monthlySummaries_'))
     ScriptApp.newTrigger('monthlySummaries_')
       .timeBased()
       .onMonthDay(1)
       .atHour(9)
-      .inTimezone('Asia/Kolkata')
+      .inTimezone(INDIA_ZONE_)
       .create();
 }
 function buildSummaries_(ctx, date) {
@@ -171,7 +171,7 @@ function mailContent_(ctx, m, p) {
       body:
         opening +
         'Your booking for ' +
-        m.date +
+        indiaDate_(m.date) +
         ' uses ' +
         days(m.used) +
         ' of comp-off.\nBalance before the change: ' +
@@ -199,11 +199,11 @@ function mailContent_(ctx, m, p) {
       );
     });
   return {
-    subject: 'Your Rubaroo leave summary for ' + m.date.slice(0, 7),
+    subject: 'Your Rubaroo leave summary for ' + indiaDate_(m.date, { month: 'long', year: 'numeric' }),
     body:
       opening +
       'Your leave balances on ' +
-      m.date +
+      indiaDate_(m.date) +
       '\n\n' +
       rows.join('\n') +
       '\n\n' +

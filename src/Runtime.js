@@ -39,6 +39,7 @@ function doGet(e) {
   );
   return view
     .setTitle('Rubaroo Timesheet')
+    .setFaviconUrl('https://www.rubaroo.org/img/favicon.ico')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 function accountReturn_(deployment, params = {}) {
@@ -49,6 +50,7 @@ function accountReturn_(deployment, params = {}) {
   )
     throw Error('Configure the Workspace web app URL in APP_URL.');
   const q = [];
+  if (params.view === 'dashboard') q.push('view=dashboard');
   if (/^[\w-]{1,150}$/.test(params.employee || ''))
     q.push('employee=' + encodeURIComponent(params.employee));
   if (/^\d{4}-\d\d-\d\d$/.test(params.date || '')) q.push('date=' + encodeURIComponent(params.date));

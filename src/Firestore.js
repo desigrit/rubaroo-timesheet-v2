@@ -109,6 +109,26 @@ function firestore_(project) {
         limit: limit || 200
       });
     },
+    balanceBooks(employeeIds) {
+      const rows = [];
+      for (let i = 0; i < employeeIds.length; i += 30) {
+        rows.push(
+          ...query('books', {
+            select: {
+              fields: ['employee', 'fy', 'events', 'adjustments'].map((fieldPath) => ({ fieldPath }))
+            },
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'employee' },
+                op: 'IN',
+                value: wire_(employeeIds.slice(i, i + 30))
+              }
+            }
+          })
+        );
+      }
+      return rows;
+    },
     recent(col, field, limit) {
       return query(col, { orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit });
     },

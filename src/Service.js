@@ -599,9 +599,12 @@ function appService_(ctx) {
     if (method === 'saveDay') return saveDay_(a, actor, people);
     if (method === 'dashboard') {
       const asOf = isoDate_(a.date || today);
-      return people
-        .filter((p) => p.active && p.hasTimesheet !== false)
-        .map((p) => ({ person: peoplePublic_(p), ...balance_(p, s, getBooks_(db, p.id).books, asOf) }));
+      const staff = people.filter((p) => p.active && p.hasTimesheet !== false);
+      const books = new Map(staff.map((p) => [p.id, {}]));
+      for (const { value } of db.balanceBooks(staff.map((p) => p.id))) {
+        books.get(value.employee)[value.fy] = value;
+      }
+      return staff.map((p) => ({ person: peoplePublic_(p), ...balance_(p, s, books.get(p.id), asOf) }));
     }
     if (method === 'years') {
       const p = listPerson_(people, a.employee, actor);

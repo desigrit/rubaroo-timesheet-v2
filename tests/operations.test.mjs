@@ -133,6 +133,10 @@ test('account switching returns to the deployed timesheet and binds an open tab 
     base + '?employee=staff-one&date=2026-05-01'
   );
   assert.throws(() => lib.accountReturn_('https://example.org/app'), /web app URL/);
+  assert.equal(
+    lib.accountReturn_(base, { view: 'dashboard', date: '2026-09-30' }),
+    base + '?view=dashboard&date=2026-09-30'
+  );
   const { call } = harness();
   const user = call('bootstrap', {}, 'staff-one@example.org');
   assert.equal(user.actor.email, 'staff-one@example.org');

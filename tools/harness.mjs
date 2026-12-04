@@ -50,6 +50,9 @@ export class MemoryStore {
       .filter((r) => r.value[field] === value)
       .slice(0, limit);
   }
+  balanceBooks(employeeIds) {
+    return this.prefix('books', '').filter((row) => employeeIds.includes(row.value.employee));
+  }
   recent(collection, field, limit) {
     return this.prefix(collection, '')
       .sort((a, b) => String(b.value[field]).localeCompare(String(a.value[field])))

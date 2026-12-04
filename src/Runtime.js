@@ -32,9 +32,27 @@ function doGet(e) {
     typeof RUBAROO_HTML_ === 'string'
       ? HtmlService.createHtmlOutput(RUBAROO_HTML_)
       : HtmlService.createTemplateFromFile('Index').evaluate();
+  const configured = PropertiesService.getScriptProperties().getProperty('APP_URL');
+  const target = accountReturn_(configured || ScriptApp.getService().getUrl(), e?.parameter);
+  view.setContent(
+    view.getContent().replaceAll('__RUBAROO_ACCOUNT_RETURN__', encodeURIComponent(target))
+  );
   return view
     .setTitle('Rubaroo Timesheet')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+function accountReturn_(deployment, params = {}) {
+  if (
+    !/^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+\/s|macros\/s)\/[\w-]+\/(?:exec|dev)$/.test(
+      deployment
+    )
+  )
+    throw Error('Configure the Workspace web app URL in APP_URL.');
+  const q = [];
+  if (/^[\w-]{1,150}$/.test(params.employee || ''))
+    q.push('employee=' + encodeURIComponent(params.employee));
+  if (/^\d{4}-\d\d-\d\d$/.test(params.date || '')) q.push('date=' + encodeURIComponent(params.date));
+  return deployment + (q.length ? '?' + q.join('&') : '');
 }
 function include_(name) {
   return HtmlService.createHtmlOutputFromFile(name).getContent();

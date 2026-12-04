@@ -95,7 +95,7 @@ function platform() {
     DigestAlgorithm: { SHA_256: 'sha256' },
     Charset: { UTF_8: 'utf8' },
     computeDigest: (_, s) => [...createHash('sha256').update(s).digest()],
-    newBlob: (s) => blob(s),
+    newBlob: (s, type, name) => Object.assign(blob(s), { name }),
     gzip: (b, name) => Object.assign(blob(gzipSync(b.b)), { name }),
     ungzip: (b) => blob(gunzipSync(b.b))
   };
@@ -110,7 +110,9 @@ test('manual jobs require both the active account and the executing account to b
     lib.backUpTimesheet,
     lib.verifyTimesheetRestore,
     lib.reviewTimesheetHistory,
-    lib.importReviewedTimesheetHistory
+    lib.importReviewedTimesheetHistory,
+    lib.transferTimesheetHistory,
+    lib.verifyTimesheetTransfer
   ];
   for (const [active, effective] of [
     ['', ctx.owner],
@@ -123,6 +125,115 @@ test('manual jobs require both the active account and the executing account to b
     };
     for (const job of jobs) assert.throws(() => job(), /configured Workspace owner/);
   }
+});
+test('account switching returns to the deployed timesheet and binds an open tab to its signed-in user', () => {
+  const base = 'https://script.google.com/a/macros/example.org/s/release-123/exec';
+  assert.equal(
+    lib.accountReturn_(base, { employee: 'staff-one', date: '2026-05-01', next: 'elsewhere' }),
+    base + '?employee=staff-one&date=2026-05-01'
+  );
+  assert.throws(() => lib.accountReturn_('https://example.org/app'), /web app URL/);
+  const { call } = harness();
+  const user = call('bootstrap', {}, 'staff-one@example.org');
+  assert.equal(user.actor.email, 'staff-one@example.org');
+  assert.ok(user.people.every((p) => !p.email));
+  assert.throws(
+    () => call('dashboard', { expectedActor: 'staff-one' }, 'staff-two@example.org'),
+    /account changed/
+  );
+});
+test('carry-forward dates are read only from dated notes before the financial year', () => {
+  const anchor = '2026-04-01';
+  assert.equal(lib.carryDate_(46060, anchor), '2026-02-07');
+  assert.equal(lib.carryDate_('26th Feb', anchor), '2026-02-26');
+  assert.equal(lib.carryDate_('16th march', anchor), '2026-03-16');
+  assert.equal(lib.carryDate_('14-Mar-2026\tSaturday', anchor), '2026-03-14');
+  assert.equal(lib.carryDate_('14-Mar-2026 Monday', anchor), '');
+  assert.equal(lib.carryDate_('31st Feb', anchor), '');
+  assert.equal(lib.carryDate_('Met on 14 March', anchor), '');
+  assert.equal(lib.carryDate_('', anchor), '');
+  assert.equal(lib.carryDate_('26th Feb 2023', anchor), '');
+  assert.equal(lib.legacyLeave_('Sick Leave - Half day'), 'care:1');
+});
+test('the complete source snapshot, undated credits, hidden tabs and working entries survive an idempotent transfer', () => {
+  const { ctx, db, call, props } = platform();
+  function cell(v) {
+    if (v === null) return {};
+    if (typeof v === 'object') return v;
+    const type =
+      typeof v === 'number' ? 'numberValue' : typeof v === 'boolean' ? 'boolValue' : 'stringValue';
+    return { effectiveValue: { [type]: v }, userEnteredValue: { [type]: v }, formattedValue: String(v) };
+  }
+  const sheet = (title, sheetId, rows, hidden = false) => ({
+    properties: { title, sheetId, hidden },
+    data: [{ rowData: rows.map((r) => ({ values: r.map(cell) })) }]
+  });
+  const zero = {
+    effectiveValue: { numberValue: 0 },
+    formattedValue: '0.00',
+    userEnteredValue: { formulaValue: '=1-1' },
+    note: 'Original note'
+  };
+  const source = {
+    properties: { title: 'History workbook', timeZone: 'Asia/Kolkata' },
+    sheets: [
+      sheet('Employees', 1, [
+        ['Name'],
+        ['Sample', 'Active', 'history@example.org', 'Coordinator', '', '', '', '', '', '2024-01-01']
+      ]),
+      sheet('Holidays List', 2, [
+        ['Date', 'Name'],
+        ['2026-04-01', 'Holiday']
+      ]),
+      sheet('Dashboard', 3, [
+        ['Employee', 'Earned'],
+        ['Sample', zero, false]
+      ]),
+      sheet('Sample', 4, [
+        ['Date'],
+        ['', '', 0.375, 0.625, '', '', '', 1, '', '14-Mar-2026 Saturday'],
+        ['', '', 0.375, 0.625, '', '', '', 1],
+        ['2026-04-01', '', '', '', '', 'Work recorded', 'Sick Leave - Half day']
+      ]),
+      sheet('Extra source tab', 5, [['Text', false, 0, 'extra value']], true)
+    ]
+  };
+  lib.ScriptApp = { getOAuthToken: () => 'workspace-test' };
+  lib.UrlFetchApp = {
+    fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(source) })
+  };
+  props.set('LEGACY_SHEET_IDS', 'source-id');
+  const notices = db.prefix('mail', '').length;
+  lib.reviewTimesheetHistory();
+  lib.transferTimesheetHistory();
+  lib.transferTimesheetHistory();
+  lib.verifyTimesheetTransfer();
+  const [state] = db.prefix('imports', '');
+  assert.equal(state.value.verification.entries, 2);
+  assert.equal(state.value.verification.issues, 1);
+  assert.equal(state.value.verification.tabs, 5);
+  assert.equal(db.prefix('mail', '').length, notices);
+  const [archive] = call('sourceWorkbooks');
+  assert.equal(archive.issues[0].earned, 1);
+  assert.equal(archive.issues[0].row, 3);
+  assert.equal(archive.tabs.at(-1).hidden, true);
+  const page = call('sourcePage', { batch: archive.batch, tab: 2, page: 0 });
+  assert.equal(page.rows[1][1].d, '0.00');
+  assert.equal(page.rows[1][1].formula, '=1-1');
+  assert.equal(page.rows[1][1].note, 'Original note');
+  assert.equal(page.rows[1][2].v, false);
+  assert.throws(
+    () => call('sourcePage', { batch: archive.batch, tab: 0, page: 0 }, 'staff-one@example.org'),
+    /HR access/
+  );
+  assert.throws(() => call('sourceWorkbooks', {}, 'staff-one@example.org'), /HR access/);
+  assert.equal(
+    db.prefix('entries', '').find((r) => r.value.date === '2026-04-01').value.fields.leave,
+    'care:1'
+  );
+  const mark = state.value.verification;
+  assert.equal(mark.cells, archive.cells);
+  assert.equal(ctx.db.get('config/policy').value.holidays['2026-04-01'], 'Holiday');
 });
 test('a reviewed historical import crosses April, is repeatable, and sends no onboarding or shortfall mail', () => {
   const { ctx, db, call, props, dirs } = platform(),

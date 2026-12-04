@@ -68,6 +68,7 @@
     }, 4500);
   }
   async function api(method, params = {}) {
+    if (S.actor && method !== 'bootstrap') params = { ...params, expectedActor: S.actor.id };
     let response;
     if (window.google?.script?.run)
       response = await new Promise((resolve, reject) =>
@@ -685,6 +686,7 @@
     if (!el) return;
     if (el.id === 'brand') {
       e.preventDefault();
+      if (!S.actor) return;
       return S.actor.hasTimesheet ? openPerson(S.actor.id) : show('dashboard');
     }
     if (el.dataset.page)
@@ -868,7 +870,19 @@
       month: b.today.slice(0, 7),
       instructions: b.instructions
     });
-    $('#account').textContent = b.actor.name;
+    $('#account-name').textContent = b.actor.name;
+    $('#account-email').textContent = b.actor.email;
+    $('#account-avatar').textContent = b.actor.name
+      .trim()
+      .split(/\s+/)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase();
+    $('#account-menu summary').setAttribute('aria-label', 'Google account, ' + b.actor.email);
+    $('#google-sign-in').hidden = true;
+    $('#account-menu').hidden = false;
+    $('#tabs').hidden = false;
     $('nav button[data-page=admin]').hidden = !hr();
     $('nav button[data-page=sheet]').hidden = !b.actor.hasTimesheet;
     let storage,
@@ -968,11 +982,28 @@
     else await start(Object.fromEntries(new URLSearchParams(location.search)));
   }
   __ADMIN_CODE__;
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('#account-menu')) $('#account-menu').open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    const menu = $('#account-menu');
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
   setup().catch((e) => {
     $('#main').innerHTML =
       '<h1>Rubaroo Timesheet</h1><p class="error">' +
       esc(e.message) +
       '</p><button id="reload">Try again</button>';
+    if (e.code === 'forbidden') {
+      const link = $('#google-sign-in').cloneNode(true);
+      link.removeAttribute('id');
+      link.hidden = false;
+      link.textContent = 'Choose a Google account';
+      $('#main').insertBefore(link, $('#reload'));
+    }
     $('#reload').onclick = () => location.reload();
   });
 })();

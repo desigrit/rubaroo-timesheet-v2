@@ -7,7 +7,16 @@ const root = fileURLToPath(new URL('../', import.meta.url)),
 await mkdir(out, { recursive: true });
 const read = (f) => readFile(path.join(root, f), 'utf8');
 const write = (f, v) => writeFile(path.join(out, f), v);
-const modules = ['LocalTime', 'Ledger', 'Firestore', 'Service', 'Runtime', 'Backup', 'Migration'];
+const modules = [
+  'LocalTime',
+  'Ledger',
+  'Firestore',
+  'Service',
+  'Runtime',
+  'Backup',
+  'LegacyArchive',
+  'Migration'
+];
 for (const name of modules) await write(name + '.gs', await read('src/' + name + '.js'));
 for (const name of ['Index', 'Styles']) await write(name + '.html', await read('src/' + name + '.html'));
 const autosave = await read('src/Autosave.js'),

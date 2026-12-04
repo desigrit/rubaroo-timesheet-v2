@@ -141,11 +141,82 @@
     font-weight: 650;
   }
   #account {
-    max-width: 19ch;
+    position: relative;
+    font-size: 0.9rem;
+  }
+  #account-menu {
+    border: 0;
+    padding: 0;
+  }
+  #account-menu[open] > summary {
+    margin-bottom: 0;
+  }
+  #account summary,
+  #google-sign-in,
+  #main > a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 42px;
+    padding: 0.3rem 0.65rem;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  #account summary {
+    list-style: none;
+  }
+  #account summary::-webkit-details-marker {
+    display: none;
+  }
+  #account summary:focus-visible {
+    outline: 2px solid var(--focus);
+  }
+  #account-avatar {
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--soft);
+    font-weight: 650;
+  }
+  #account-name {
+    max-width: 16ch;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    overflow: hidden;
-    font-size: 0.9rem;
+  }
+  .account-panel {
+    position: absolute;
+    z-index: 12;
+    right: 0;
+    display: grid;
+    gap: 8px;
+    min-width: min(235px, 85vw);
+    padding: 14px;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    border-radius: 9px;
+    box-shadow: 0 5px 18px #3b24181a;
+  }
+  .account-panel strong {
+    overflow-wrap: anywhere;
+  }
+  .account-panel a {
+    display: block;
+    padding: 8px 0;
+  }
+  .source-scroll {
+    overflow: auto;
+    max-height: 65vh;
+  }
+  .source-scroll td {
+    white-space: pre-wrap;
+    min-width: 5rem;
+    overflow-wrap: anywhere;
+  }
+  #source-view {
+    min-width: 0;
   }
   main {
     max-width: 1680px;

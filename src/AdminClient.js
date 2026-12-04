@@ -137,7 +137,7 @@ function renderAdmin() {
         ? 'Last completed backup: ' + indiaTimestamp_(a.backup.completed)
         : 'The first backup has not completed.'
     ) +
-    '</p></details></div>';
+    '</p></details><details><summary>Original workbook values</summary><button data-admin="source-index">Browse workbook</button><div id="source-view"></div></details></div>';
   renderPersonForm('');
   financeFields();
 }
@@ -162,6 +162,127 @@ function financeFields() {
     days.removeAttribute('min');
     days.removeAttribute('max');
   }
+}
+async function openSourceWorkbooks() {
+  S.sourceBooks = await api('sourceWorkbooks');
+  const view = $('#source-view');
+  if (!view) return;
+  if (!S.sourceBooks.length) {
+    view.textContent = 'No workbook transfer has completed.';
+    return;
+  }
+  const options = S.sourceBooks
+    .flatMap((book, b) =>
+      book.tabs.map(
+        (tab, t) =>
+          '<option value="' +
+          b +
+          ':' +
+          t +
+          '"' +
+          (b === 0 && tab.title === 'Dashboard' ? ' selected' : '') +
+          '>' +
+          esc(tab.workbook + ' / ' + tab.title) +
+          '</option>'
+      )
+    )
+    .join('');
+  const issues = S.sourceBooks[0].issues;
+  view.innerHTML =
+    (issues.length
+      ? '<h3>Rows for HR to check</h3><ul>' +
+        issues
+          .map(
+            (i) =>
+              '<li>' +
+              esc(
+                i.name +
+                  ' · ' +
+                  (i.tab || 'Employees') +
+                  (i.row ? ' row ' + i.row : '') +
+                  ' · ' +
+                  i.reason +
+                  (i.earned
+                    ? ' Recorded comp-off: ' + i.earned + ' day' + (i.earned === 1 ? '' : 's') + '.'
+                    : '')
+              ) +
+              '</li>'
+          )
+          .join('') +
+        '</ul>'
+      : '') +
+    '<label class="field">Source tab<select id="source-tab">' +
+    options +
+    '</select></label><div id="source-rows"></div>';
+  $('#source-tab').addEventListener('change', () => showSourcePage(0).catch(onError));
+  await showSourcePage(0);
+}
+async function showSourcePage(page) {
+  const select = $('#source-tab'),
+    selected = select.value;
+  const [bookIndex, tabIndex] = selected.split(':').map(Number),
+    book = S.sourceBooks[bookIndex],
+    tab = book.tabs[tabIndex];
+  const serial = (S.sourceRequest || 0) + 1;
+  S.sourceRequest = serial;
+  const result = await api('sourcePage', { batch: book.batch, tab: tabIndex, page });
+  if (!select.isConnected || select.value !== selected || S.sourceRequest !== serial) return;
+  const pane = $('#source-rows');
+  if (!result.rows.length) {
+    pane.textContent = 'This tab contains no values.';
+    return;
+  }
+  const columnName = (i) => {
+    let label = '';
+    for (let n = i + 1; n; n = Math.floor((n - 1) / 26))
+      label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
+    return label;
+  };
+  const headers = Array.from(
+    { length: tab.columns },
+    (_, i) => '<th scope="col">' + columnName(i) + '</th>'
+  ).join('');
+  const rows = result.rows
+    .map(
+      (r, i) =>
+        '<tr><th scope="row">' +
+        (result.start + i) +
+        '</th>' +
+        Array.from({ length: tab.columns }, (_, j) => {
+          const c = r[j];
+          return (
+            '<td' +
+            (c?.formula || c?.note
+              ? ' title="' + esc([c.formula, c.note].filter(Boolean).join('\n')) + '"'
+              : '') +
+            '>' +
+            esc(c?.d ?? c?.v ?? '') +
+            '</td>'
+          );
+        }).join('') +
+        '</tr>'
+    )
+    .join('');
+  pane.innerHTML =
+    '<div class="bar"><button data-admin="source-page" data-number="' +
+    (page - 1) +
+    '"' +
+    (page === 0 ? ' disabled' : '') +
+    '>Previous rows</button><span>Rows ' +
+    result.start +
+    ' to ' +
+    (result.start + result.rows.length - 1) +
+    ' of ' +
+    tab.rows +
+    '</span><button data-admin="source-page" data-number="' +
+    (page + 1) +
+    '"' +
+    (page + 1 >= tab.pages ? ' disabled' : '') +
+    '>Next rows</button></div><div class="source-scroll" role="region" aria-label="Original workbook rows" tabindex="0"><table class="simple"><thead><tr><th scope="col">Row</th>' +
+    headers +
+    '</tr></thead><tbody>' +
+    rows +
+    '</tbody></table></div>';
 }
 document.addEventListener('change', (e) => {
   if (e.target.matches('#finance-form [name=kind]')) financeFields();
@@ -207,6 +328,14 @@ async function adminClick(el) {
   el.disabled = true;
   try {
     const action = el.dataset.admin;
+    if (action === 'source-index') {
+      await openSourceWorkbooks();
+      return;
+    }
+    if (action === 'source-page') {
+      await showSourcePage(Number(el.dataset.number));
+      return;
+    }
     if (action === 'person') {
       const id = $('#admin-person').value,
         old = S.admin.people.find((p) => p.id === id),

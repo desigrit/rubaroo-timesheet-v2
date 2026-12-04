@@ -60,6 +60,13 @@ test('production REST adapter atomically persists records, rejects stale writes 
     -0.5
   );
   assert.equal(call('month', { employee: 'employee', month: '2026-04' }).entries.length, 2);
+  const nextGroup = db.balanceBooks([
+    ...Array.from({ length: 30 }, (_, i) => 'absent-' + i),
+    'employee'
+  ]);
+  assert.equal(nextGroup.length, 1);
+  assert.equal(nextGroup[0].value.employee, 'employee');
+  assert.ok(nextGroup[0].value.events['2026-04-04']);
   assert.equal(db.where('mail', 'kind', 'shortfall', 10).length, 1);
   const paths = ['config/roster', 'config/policy', 'config/missing'];
   assert.equal(Object.keys(db.many(paths)).length, 2);

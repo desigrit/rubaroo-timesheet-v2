@@ -28,6 +28,7 @@
   const empty = { checkIn: '', checkOut: '', activities: '', leave: '', reflection: '' };
   const S = {
     page: 'sheet',
+    balanceBank: 'casual',
     actor: null,
     people: [],
     employee: '',
@@ -636,32 +637,22 @@
     }
     if (page === 'dashboard') {
       const asOf = S.balanceDate || S.today;
-      const data = await api('dashboard', { date: asOf });
+      $('#main').innerHTML =
+        '<div class="leave-dashboard"><h1>Leave dashboard</h1><p role="status">Loading team balances…</p></div>';
+      let data;
+      try {
+        data = await api('dashboard', { date: asOf });
+      } catch (error) {
+        if (seq === S.seq)
+          $('#main').innerHTML =
+            '<div class="leave-dashboard"><h1>Leave dashboard</h1><p role="alert">' +
+            esc(error.message) +
+            '</p><button data-page="dashboard">Try again</button></div>';
+        return;
+      }
       if (seq !== S.seq) return;
       S.balances = data;
-      $('#main').innerHTML =
-        '<div class="heading"><h1>Leave balances</h1><label>As of <input type="date" id="balance-date" value="' +
-        asOf +
-        '"></label></div><div class="surface scroll"><table class="simple nums"><thead><tr><th scope="col">Team member</th><th scope="col">Casual Leave · days</th><th scope="col">Care Leave · days</th><th scope="col">Comp-off · days</th><th scope="col">Breakdown</th></tr></thead><tbody>' +
-        data
-          .map(
-            (r) =>
-              '<tr><td><button class="textbtn" data-person="' +
-              esc(r.person.id) +
-              '">' +
-              esc(r.person.name) +
-              '</button></td>' +
-              ['casual', 'care', 'comp']
-                .map((k) => '<td class="' + (r[k] < 0 ? 'negative' : '') + '">' + r[k] + '</td>')
-                .join('') +
-              '<td><button class="textbtn" data-balance="' +
-              esc(r.person.id) +
-              '" aria-label="Balance details for ' +
-              esc(r.person.name) +
-              '">Details</button></td></tr>'
-          )
-          .join('') +
-        '</tbody></table></div>';
+      $('#main').innerHTML = dashboardView(data, asOf);
       return;
     }
     if (page === 'admin') {
@@ -695,6 +686,13 @@
     if (el.dataset.page)
       return el.dataset.page === 'sheet' ? openPerson(S.actor.id) : show(el.dataset.page);
     if (el.dataset.person) return openPerson(el.dataset.person);
+    if (el.dataset.showBank) {
+      S.balanceBank = el.dataset.showBank;
+      $('.leave-dashboard').dataset.bank = S.balanceBank;
+      for (const button of all('[data-show-bank]'))
+        button.setAttribute('aria-pressed', String(button === el));
+      return;
+    }
     if (el.dataset.balance) {
       const row = S.balances.find((r) => r.person.id === el.dataset.balance);
       if (!row) return;
@@ -721,9 +719,9 @@
                 '</td></tr>'
             )
             .join('') +
-          '</tbody></table></div><p class="sub">Available comp-off includes unexpired credits carried forward. Outstanding shortfall: ' +
+          '</tbody></table></div><p class="sub">Available comp-off includes unexpired credits carried forward. The outstanding shortfall is ' +
           row.detail.comp.shortfall +
-          ' days.</p>'
+          (row.detail.comp.shortfall === 1 ? ' day.</p>' : ' days.</p>')
       );
     }
     if (el.dataset.open) {
@@ -971,6 +969,10 @@
     const start = (params) => {
       const id = params.employee,
         d = params.date;
+      if (params.view === 'dashboard') {
+        if (/^\d{4}-\d\d-\d\d$/.test(d || '')) S.balanceDate = d;
+        return show('dashboard');
+      }
       if (id && b.people.some((p) => p.id === id)) S.employee = id;
       else if (!b.actor.hasTimesheet) return show('dashboard');
       if (d && /^\d{4}-\d\d-\d\d$/.test(d)) {
@@ -984,6 +986,7 @@
       google.script.url.getLocation((l) => start(l.parameter || {}).catch(onError));
     else await start(Object.fromEntries(new URLSearchParams(location.search)));
   }
+  __DASHBOARD_CODE__;
   __ADMIN_CODE__;
   document.addEventListener('click', (event) => {
     if (!event.target.closest('#account-menu')) $('#account-menu').open = false;

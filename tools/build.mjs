@@ -18,13 +18,22 @@ const modules = [
   'Migration'
 ];
 for (const name of modules) await write(name + '.gs', await read('src/' + name + '.js'));
-for (const name of ['Index', 'Styles']) await write(name + '.html', await read('src/' + name + '.html'));
+const logo = await readFile(path.join(root, 'src/rubaroo-logo.png'));
+const index = (await read('src/Index.html')).replace(
+  '__RUBAROO_LOGO__',
+  'data:image/png;base64,' + logo.toString('base64')
+);
+await write('Index.html', index);
+await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
   admin = await read('src/AdminClient.js'),
+  dashboard = await read('src/DashboardClient.js'),
   client =
     (await read('src/LocalTime.js')) +
     '\n' +
-    (await read('src/Client.js')).replace('__ADMIN_CODE__', () => admin);
+    (await read('src/Client.js'))
+      .replace('__ADMIN_CODE__', () => admin)
+      .replace('__DASHBOARD_CODE__', () => dashboard);
 await write('Autosave.html', '<script>\n' + autosave + '\n</script>');
 await write('Client.html', '<script>\n' + client + '\n</script>');
 await write('appsscript.json', await read('appsscript.json'));
@@ -44,10 +53,7 @@ const parts = {
   Autosave: '<script>' + autosave + '</script>',
   Client: '<script>' + client + '</script>'
 };
-const html = (await read('src/Index.html')).replace(
-  /<\?!= include_\('(\w+)'\); \?>/g,
-  (_, name) => parts[name]
-);
+const html = index.replace(/<\?!= include_\('(\w+)'\); \?>/g, (_, name) => parts[name]);
 await writeFile(path.join(root, 'dist', 'index.html'), html);
 new vm.Script(autosave + '\n' + client);
 const single = [];

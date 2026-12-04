@@ -96,9 +96,9 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await expect(page.locator('h1')).toContainText('Workshop Coordinator');
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
   await expect(page.locator('[data-row="2026-12-01"] .cout')).toHaveText('4:30 pm');
-  await page.getByRole('button', { name: 'Leave balances' }).click();
-  await expect(page.getByRole('heading', { name: 'Leave balances' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Comp-off · days', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Leave dashboard' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Comp-off', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
   await expect(page.getByText('Staff and access')).toBeVisible();

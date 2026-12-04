@@ -1,0 +1,20 @@
+name: Release Apps Script package
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm run build
+      - run: cd dist/apps-script && zip -q -r ../rubaroo-timesheet-apps-script.zip .
+      - run: gh release create "$GITHUB_REF_NAME" dist/rubaroo-timesheet-apps-script.zip dist/RubarooTimesheet.gs appsscript.json --verify-tag --title "Rubaroo Timesheet ${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

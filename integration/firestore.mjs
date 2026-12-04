@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {lib,harness} from '../tools/harness.mjs';
+test('production REST adapter atomically persists records, rejects stale writes and reads a complete snapshot',()=>{
+ const project='rubaroo-ci';
+ lib.ScriptApp={getOAuthToken:()=>'owner'};
+ lib.UrlFetchApp={fetch:(url,op)=>{
+   const args=['-sS','-w','\n%{http_code}','-X',op.method.toUpperCase(),'-H','Authorization: Bearer owner','-H','Content-Type: application/json'];
+   if(op.payload)args.push('--data-binary',op.payload);
+   const out=execFileSync('curl',[...args,url.replace('https://firestore.googleapis.com','http://127.0.0.1:8085')],{encoding:'utf8'});
+   const end=out.lastIndexOf('\n');return {getResponseCode:()=>Number(out.slice(end+1)),getContentText:()=>out.slice(0,end)};
+ }};
+ const h=harness(),db=lib.firestore_(project);const ctx={...h.ctx,db},call=lib.appService_(ctx);
+ lib.bootstrapStore_(ctx);
+ call('person',{request:'employee',person:{name:'Test Employee',email:'test@example.org',joined:'2025-04-01',role:'staff'}});
+ const save=(date,patch)=>call('saveDay',{employee:'employee',date,patch,request:randomUUID(),base:Object.fromEntries(Object.keys(patch).map(k=>[k,''])),reason:'Checked with employee'});
+ save('2026-04-04',{checkIn:'08:00',checkOut:'11:30'});save('2026-04-08',{leave:'comp:2'});
+ assert.equal(call('dashboard',{date:'2026-04-08'}).find(r=>r.person.id==='employee').comp,-.5);
+ assert.equal(call('month',{employee:'employee',month:'2026-04'}).entries.length,2);
+ assert.equal(db.where('mail','kind','shortfall',10).length,1);
+ const paths=['config/roster','config/policy','config/missing'];assert.equal(Object.keys(db.many(paths)).length,2);
+ const snapshot=db.snapshotTime(),page=db.page('entries','',snapshot,1);assert.equal(page.rows.length,1);assert.ok(page.next);
+ const rest=db.page('entries',page.next,snapshot,1);assert.equal(rest.rows.length,1);
+ assert.throws(()=>db.commit([{path:'config/roster',token:null,value:{people:[]}}]));
+ assert.equal(db.get('config/roster').value.people.length,2);
+});

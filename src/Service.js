@@ -1,0 +1,229 @@
+'use strict';
+
+function key_(v) {
+  if (typeof v!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v) || ['constructor','prototype'].includes(v)) problem_('invalid','Invalid record identifier.');
+  return v;
+}
+function email_(s) { return String(s || '').trim().toLowerCase(); }
+function fieldEmail_(s) { return /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(s); }
+function cloned_(x) { return JSON.parse(JSON.stringify(x)); }
+function same_(a,b) { return JSON.stringify(a)===JSON.stringify(b); }
+function peoplePublic_(p) { return {id:p.id,name:p.name,position:p.position||'',supervisor:p.supervisorName||'',mentor:p.mentor||'',active:p.active}; }
+function hr_(actor) { return actor.role==='hr'||actor.role==='owner'; }
+function reqHR_(actor) { if (!hr_(actor)) problem_('forbidden','HR access is required.'); }
+function reqReason_(s) { if (!cleanText_(s||'',600,'Reason').trim()) problem_('reason','Enter a reason for the correction.'); }
+function put_(path,value,original) { return {path,value,token:original ? original.token : null}; }
+function getBooks_(db,id) {
+  const guard=db.get('ops/ledger~'+id),rows=db.prefix('books',id+'~'), books={}, original={};
+  for (const row of rows) {books[row.value.fy]=cloned_(row.value);original[row.value.fy]=row;}
+  return {books,original,guard};
+}
+function bookWrites_(ctx,person,settings,archive,previous,request,date,notify) {
+  const {books,original}=archive, ledger=projectLedger_(books,'2200-12-31');
+  for (const b of Object.values(books)) b.traces={};
+  const beforeBooks=Object.fromEntries(Object.entries(original).map(([year,record])=>[year,record.value]));
+  const writes=[put_('ops/ledger~'+person.id,{version:(archive.guard?.value.version||0)+1},archive.guard)];
+  for (const [id,t] of Object.entries(ledger.traces)) {
+    let eventDate = id;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) {
+      const ownerBook=Object.values(books).find(b=>Object.hasOwn(b.adjustments,id));
+      if (!ownerBook) continue;
+      eventDate=ownerBook.adjustments[id].date;
+    }
+    books[fiscal_(eventDate)].traces[id]=t;
+    const old=previous.traces[id];
+    if (notify && t.shortfall>0 && (!old || old.shortfall<t.shortfall) && t.used && /^\d{4}-\d{2}-\d{2}$/.test(id)) {
+      const after=balance_(person,settings,books,eventDate).comp;
+      const msg={kind:'shortfall',employee:person.id,date:eventDate,used:t.used/2,before:balance_(person,settings,beforeBooks,eventDate).comp,after,
+        recipients:[...new Set([person.email,ctx.hrEmail])],state:'pending',created:ctx.now(),attempts:0};
+      writes.push(put_('mail/'+request+'~'+id,msg,null));
+    }
+  }
+  for (const [fy,b] of Object.entries(books)) {
+    if (!original[fy] || !same_(original[fy].value,b)) writes.push(put_('books/'+person.id+'~'+fy,b,original[fy]));
+  }
+  return writes;
+}
+function appService_(ctx) {
+  const db=ctx.db, today=ctx.today();
+  function access_() {
+    const email=email_(ctx.email);
+    const roster=db.get('config/roster');
+    const actor=roster && roster.value.people.find(p=>p.email===email && p.active);
+    if (!fieldEmail_(email) || email.split('@')[1]!==ctx.domain || !actor) problem_('forbidden','Sign in with an active Rubaroo Workspace account.');
+    return {actor,roster,people:roster.value.people};
+  }
+  function listPerson_(people,id,actor) {
+    const p=people.find(x=>x.id===key_(id));
+    if (!p || (!p.active && !hr_(actor))) problem_('forbidden','This timesheet is unavailable.');
+    return p;
+  }
+  function settings_() { const d=db.get('config/policy'); if (!d) problem_('setup','A maintainer must finish setup.'); return d; }
+  function receipt_(actor,request,target,signature) {
+    const id=key_(request);
+    const prior=db.get('audit/'+id);
+    if (prior && (prior.value.actor!==actor.id || prior.value.employee!==target || prior.value.signature!==signature)) problem_('conflict','The change identifier is already in use.');
+    return prior;
+  }
+  function audit_(actor,request,target,signature,details) {
+    return put_('audit/'+key_(request),Object.assign({actor:actor.id,employee:target,signature,at:ctx.now()},details),null);
+  }
+  function dayResult_(d) {
+    if (!d) return null;
+    const v=d.value;
+    return {date:v.date,fields:v.fields,minutes:minutes_(v.fields),earn:v.earn||0,updated:v.updated,version:v.version};
+  }
+  function month_(a,actor,people) {
+    const person=listPerson_(people,a.employee,actor), first=isoDate_(String(a.month)+'-01'), settings=settings_().value;
+    const entries=db.prefix('entries',person.id+'~'+first.slice(0,7)).map(dayResult_);
+    const book=db.get('books/'+person.id+'~'+fiscal_(first));
+    const traces={}, overrides={};
+    if (book) {
+      for (const [day,t] of Object.entries(book.value.traces)) if (day.startsWith(a.month)) traces[day]=t;
+      if(hr_(actor)) for(const [day,e] of Object.entries(book.value.events)) if(day.startsWith(a.month)) overrides[day]={usePlan:e.usePlan||null,settlePlan:e.settlePlan||null};
+    }
+    const labels={};
+    for(const [day,name] of Object.entries(settings.holidays)) if(day.startsWith(a.month)) labels[day]=name;
+    for(const [field,title] of [['birthday','Birthday'],['anniversary','Anniversary']]) if(person[field]) {
+      const when=first.slice(0,4)+'-'+person[field].slice(-5);
+      if(when.startsWith(a.month)) labels[when]=[labels[when],title].filter(Boolean).join(' · ');
+    }
+    return {entries,traces,overrides,labels,editable:actor.id===person.id||hr_(actor),types:policyFor_(settings,first).types,versions:settings.versions.map(v=>({from:v.from,types:v.types})),fiscalYear:fiscal_(first)};
+  }
+  function saveDay_(a,actor,people) {
+    const person=listPerson_(people,a.employee,actor), date=isoDate_(a.date), request=key_(a.request);
+    if (person.id!==actor.id) {reqHR_(actor); reqReason_(a.reason);}
+    const fields=Object.keys(a.patch||{}).sort();
+    if (!fields.length || fields.some(k=>!ENTRY_FIELDS.includes(k))) problem_('invalid','Select an editable timesheet field.');
+    const signature=ctx.hash(JSON.stringify([date,fields.map(k=>[k,a.base&&a.base[k],a.patch[k]]),a.reason||'']));
+    const path='entries/'+person.id+'~'+date,prior=receipt_(actor,request,person.id,signature);
+    const rd=db.get(path);
+    if (prior) return {entry:dayResult_(rd)};
+    const before=Object.assign({},EMPTY_DAY,rd && rd.value.fields), next=Object.assign({},before);
+    for (const k of fields) {
+      if (!a.base || !Object.hasOwn(a.base,k)) problem_('invalid','The original value for this edit is missing.');
+      if(before[k]!==a.base[k] && before[k]!==a.patch[k]) return {conflict:true,fields:fields.filter(f=>before[f]!==a.base[f]&&before[f]!==a.patch[f]),entry:dayResult_(rd)};
+      next[k]=a.patch[k];
+    }
+    const values=normalDay_(next);
+    const settings=settings_().value, policy=policyFor_(settings,date);
+    if (values.leave!==before.leave && values.leave && !Object.hasOwn(policy.types,values.leave.split(':')[0])) problem_('invalid','This leave type is unavailable on that date.');
+    const archived=getBooks_(db,person.id), books=archived.books, fy=fiscal_(date), previous=projectLedger_(books,'2200-12-31');
+    const bk=books[fy] || (books[fy]=blanksBook_(person.id,fy)), old=bk.events[date];
+    const timeChanged=before.checkIn!==values.checkIn || before.checkOut!==values.checkOut;
+    const financialChange=timeChanged || before.leave!==values.leave;
+    let ev=old;
+    if (financialChange || !rd) {
+      const pinned=rd && rd.value.earningPolicy;
+      ev=dayEvent_(values,date,pinned || policy,rd ? rd.value.holiday : !!settings.holidays[date],old);
+      if(ev.earn||ev.leave||ev.verifiedEarn!==undefined) bk.events[date]=ev; else delete bk.events[date];
+    }
+    const entry=Object.assign({},rd && rd.value,{employee:person.id,date,fields:values,earn:ev?ev.earn:0,
+      updated:ctx.now(),version:(rd ? rd.value.version : 0)+1,earningPolicy:rd ? rd.value.earningPolicy : policy,holiday:rd ? rd.value.holiday : !!settings.holidays[date]});
+    const writes=[put_(path,entry,rd),audit_(actor,request,person.id,signature,{kind:'entry',date,reason:a.reason||'',changes:fields.map(k=>({field:k,before:before[k],after:values[k]}))})];
+    if(financialChange || !archived.original[fy]) writes.push(...bookWrites_(ctx,person,settings,archived,previous,request,date,true));
+    db.commit(writes);
+    return {entry:dayResult_({value:entry})};
+  }
+  function finance_(a,actor,people) {
+    reqHR_(actor); const person=listPerson_(people,a.employee,actor), date=isoDate_(a.date), request=key_(a.request);
+    reqReason_(a.reason);
+    const signature=ctx.hash(JSON.stringify([a.kind,date,a.bank,a.units,a.plan,a.reason]));
+    if(receipt_(actor,request,person.id,signature)) return {ok:true};
+    const archive=getBooks_(db,person.id),books=archive.books,fy=fiscal_(date),s=settings_().value;
+    const previous=projectLedger_(books,'2200-12-31'), b=books[fy]||(books[fy]=blanksBook_(person.id,fy));
+    if (a.kind==='adjustment') {
+      if(!BANKS.includes(a.bank)||!a.units) problem_('invalid','Choose a balance and a nonzero adjustment in half-days.');
+      b.adjustments[request]={date,bank:a.bank,units:integer_(a.units,-720,720,'half-days'),expiry:policyFor_(s,date).expiryDays,reason:a.reason};
+    } else if (['usePlan','settlePlan'].includes(a.kind)) {
+      const ev=b.events[date];
+      if(!ev || (a.kind==='usePlan'?!ev.leave.startsWith('comp:'):!ev.earn)) problem_('invalid','Choose an applicable comp-off earning or booking.');
+      if(a.plan===null) delete ev[a.kind];
+      else {
+        if(!Array.isArray(a.plan)||a.plan.length>370) problem_('invalid','Choose an allocation.');
+        const seen=new Set(),plan=a.plan.map(row=>{
+          const id=key_(row.id);if(seen.has(id)) problem_('invalid','Choose each source once.');
+          seen.add(id);return {id,units:integer_(row.units,1,720,'half-days')};
+        });
+        ev[a.kind]=plan;
+        const t=projectLedger_(books,date).traces[date],applied=t && (a.kind==='usePlan'?t.allocations:t.settlements);
+        if(!applied || !same_(plan,applied)) problem_('invalid','The selected amounts are unavailable on that date.');
+      }
+    } else problem_('invalid','Unknown correction.');
+    db.commit([...bookWrites_(ctx,person,s,archive,previous,request,date,true),audit_(actor,request,person.id,signature,{kind:a.kind,date,reason:a.reason,bank:a.bank||'',units:a.units||0,plan:a.plan||null})]);
+    return {ok:true};
+  }
+  function editPerson_(a,actor,roster) {
+    reqHR_(actor);const input=a.person||{},all=cloned_(roster.value.people);
+    const id=input.id?key_(input.id):key_(a.request),old=all.find(x=>x.id===id);
+    const request=key_(a.request),sig=ctx.hash(JSON.stringify(input));
+    if(receipt_(actor,request,id,sig)) return {ok:true,id};
+    if(old&&old.revision!==a.base) problem_('conflict','HR updated this person. Refresh the roster.');
+    const email=email_(input.email),role=input.role||'staff',name=cleanText_(input.name||'',100,'Name').trim();
+    if(!name||!fieldEmail_(email)||email.split('@')[1]!==ctx.domain||all.some(p=>p.id!==id&&p.email===email)) problem_('invalid','Enter a name and a unique Rubaroo Workspace email.');
+    if (!['owner','hr','staff'].includes(role) || (actor.role!=='owner' && (old?role!==old.role:role!=='staff'))) problem_('forbidden','Only a system owner can assign administrative roles.');
+    if(old?.role==='owner' && actor.role!=='owner') problem_('forbidden','Only an owner can change an owner account.');
+    const person={id,email,role,name,active:input.active!==false,joined:isoDate_(input.joined),
+      position:cleanText_(input.position||'',100,'Position'),supervisor:cleanText_(input.supervisor||'',250,'Supervisors'),supervisorName:cleanText_(input.supervisorName||'',100,'Supervisor'),mentor:cleanText_(input.mentor||'',100,'Mentor'),
+      birthday:input.birthday?isoDate_(input.birthday):'',anniversary:input.anniversary?isoDate_(input.anniversary):'',
+      ended:input.active===false ? isoDate_(input.ended||old?.ended||today) : '',revision:(old?.revision||0)+1};
+    if(person.ended && person.ended<person.joined) problem_('invalid','The leaving date precedes the joining date.');
+    for(const s of person.supervisor.split(',').map(email_).filter(Boolean)) if(!fieldEmail_(s)) problem_('invalid','Enter valid supervisor email addresses.');
+    if(old) all[all.indexOf(old)]=person; else all.push(person);
+    if(!all.some(p=>p.active&&p.role==='owner')) problem_('invalid','Keep at least one active owner.');
+    const writes=[put_('config/roster',{people:all},roster),audit_(actor,request,id,sig,{kind:'roster',date:today,reason:a.reason||'',before:old||null,after:person})];
+    if(!old && person.active) writes.push(put_('mail/welcome~'+id,{kind:'welcome',employee:id,recipients:[email],cc:[...new Set(person.supervisor.split(',').concat(ctx.cc||[]).map(email_).filter(x=>x&&x!==email))],state:'pending',created:ctx.now(),attempts:0},null));
+    db.commit(writes);return {ok:true,id};
+  }
+  function savePolicy_(a,actor) {
+    reqHR_(actor);reqReason_(a.reason);
+    const original=settings_(),p=cloned_(original.value),request=key_(a.request),sig=ctx.hash(JSON.stringify([a.version,a.holidays,a.instructions,a.reason,a.base]));
+    if(receipt_(actor,request,'org',sig)) return {ok:true};
+    if((p.revision||0)!==a.base) problem_('conflict','HR updated the rules. Refresh before applying this change.');
+    if(a.version) {
+      const v=a.version,from=isoDate_(v.from),copy={from,types:{}};
+      for(const [key,min,max] of [['halfMinutes',1,1439],['fullMinutes',1,1439],['residentialMinutes',1,1439],['expiryDays',1,730],['probationMonths',0,24],['careAnnual',0,365],['casualAnnual',0,365]]) copy[key]=integer_(v[key],min,max,key);
+      if(copy.halfMinutes>copy.fullMinutes) problem_('invalid','The full-day threshold must be at least the half-day threshold.');
+      for(const [key,value] of Object.entries(v.types||{})) {
+        if(!/^[a-z][a-z0-9_-]{0,31}$/.test(key)||['constructor','prototype'].includes(key)) problem_('invalid','Use a simple leave code.');
+        const name=cleanText_(value,70,'Leave name').trim();if(!name) problem_('invalid','Enter a leave name.');copy.types[key]=name;
+      }
+      if(!BANKS.every(k=>Object.hasOwn(copy.types,k))) problem_('invalid','Keep the three existing leave balances.');
+      if(from<today) problem_('invalid','Use today or a future date for a new rule. Correct past records individually.');
+      p.versions=p.versions.filter(x=>x.from!==from).concat(copy).sort((x,y)=>x.from.localeCompare(y.from));
+    }
+    if(a.holidays) {
+      const next={};for(const [date,l] of Object.entries(a.holidays)){isoDate_(date);next[date]=cleanText_(l,100,'Holiday');}
+      p.holidays=next;
+    }
+    if(a.instructions!==undefined) p.instructions=cleanText_(a.instructions,8000,'Instructions');
+    p.revision=(p.revision||0)+1;
+    db.commit([put_('config/policy',p,original),audit_(actor,request,'org',sig,{kind:'policy',date:today,reason:a.reason,before:original.value,after:p})]);
+    return {ok:true};
+  }
+  return function call(method,a) {
+    a=a||{};const {actor,roster,people}=access_(),s=settings_().value;
+    if(method==='bootstrap') return {actor:{...peoplePublic_(actor),role:actor.role},today,people:people.filter(p=>p.active||hr_(actor)).map(peoplePublic_),instructions:s.instructions,domain:ctx.domain};
+    if(method==='month') return month_(a,actor,people);
+    if(method==='saveDay') return saveDay_(a,actor,people);
+    if(method==='dashboard') {
+      const asOf=isoDate_(a.date||today);
+      return people.filter(p=>p.active).map(p=>({person:peoplePublic_(p),...balance_(p,s,getBooks_(db,p.id).books,asOf)}));
+    }
+    if(method==='years') {const p=listPerson_(people,a.employee,actor);return [...new Set([fiscal_(today),...db.prefix('books',p.id+'~').map(x=>x.value.fy),...((p.years)||[])])].sort((x,y)=>y-x);}
+    if(method==='finance') return finance_(a,actor,people);
+    if(method==='ledger') {const p=listPerson_(people,a.employee,actor);const asOf=isoDate_(a.date||today);return projectLedger_(getBooks_(db,p.id).books,asOf);}
+    if(method==='admin') {
+      reqHR_(actor);return {people,settings:s,mail:db.recent('mail','created',80).map(x=>({id:x.path.split('/')[1],kind:x.value.kind,state:x.value.state,date:x.value.created,employee:x.value.employee})),
+        backup:(db.get('ops/backup')||{}).value||null};
+    }
+    if(method==='person') return editPerson_(a,actor,roster);
+    if(method==='policy') return savePolicy_(a,actor);
+    if(method==='history') {reqHR_(actor);return db.recent('audit','at',150).map(x=>x.value).filter(x=>!a.employee||x.employee===a.employee);}
+    if(method==='retryMail') {reqHR_(actor);const path='mail/'+String(a.id);if(!/^mail\/[\w~-]{1,180}$/.test(path)) problem_('invalid','Invalid notice.');
+      const m=db.get(path);if(!m||!['failed','uncertain'].includes(m.value.state)) problem_('invalid','This notice is not awaiting review.');
+      if(m.value.state==='uncertain' && a.checked!==true) problem_('invalid','Check sent mail before retrying an unconfirmed delivery.');
+      db.commit([put_(path,{...m.value,state:'pending'},m)]);return {ok:true};}
+    problem_('invalid','Unknown action.');
+  };
+}

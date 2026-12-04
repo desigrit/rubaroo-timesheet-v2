@@ -77,6 +77,18 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+  summary:focus-visible,
+  [tabindex='0']:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  input[aria-invalid='true'] {
+    border-color: var(--bad);
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
   ::selection {
     background: #bce8e8;
   }
@@ -155,7 +167,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    min-height: 42px;
+    min-height: 44px;
     padding: 0.3rem 0.65rem;
     border-radius: 7px;
     cursor: pointer;
@@ -189,7 +201,7 @@
     z-index: 12;
     right: 0;
     display: grid;
-    gap: 8px;
+    gap: 3px;
     min-width: min(235px, 85vw);
     padding: 14px;
     background: var(--paper);
@@ -197,12 +209,18 @@
     border-radius: 9px;
     box-shadow: 0 5px 18px #16454a1a;
   }
+  .account-panel span,
   .account-panel strong {
     overflow-wrap: anywhere;
   }
+  #account-email {
+    color: var(--muted);
+  }
   .account-panel a {
     display: block;
-    padding: 8px 0;
+    margin-top: 6px;
+    min-height: 44px;
+    padding: 10px 0;
   }
   .source-scroll {
     overflow: auto;
@@ -267,6 +285,82 @@
   }
   .group {
     gap: 8px;
+  }
+  .sheet-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 16px;
+  }
+  .sheet-title h1,
+  .dialog-heading h2 {
+    overflow-wrap: anywhere;
+  }
+  .save-line,
+  .month-tools,
+  .month-paging {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .save-line {
+    flex-wrap: wrap;
+    gap: 3px 14px;
+    min-height: 24px;
+    margin-top: 2px;
+  }
+  .year-picker {
+    display: grid;
+    gap: 3px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .year-picker select {
+    color: var(--ink);
+    font-size: 0.95rem;
+  }
+  .read-only {
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .month-tools {
+    gap: 10px;
+  }
+  .month-paging {
+    gap: 4px;
+  }
+  .month-arrow,
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .month-arrow::before,
+  .row-chevron {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(-45deg);
+  }
+  .month-arrow[data-action='prev']::before {
+    transform: rotate(135deg);
+  }
+  .row-chevron {
+    display: inline-block;
+    margin: 0 3px 2px;
+    transform: rotate(45deg);
+  }
+  .mobile-row[aria-expanded='true'] .row-chevron {
+    transform: rotate(225deg);
+    margin-bottom: -2px;
+  }
+  .month-tools [data-action='today'],
+  .year-picker select {
+    min-height: 44px;
   }
   .group label,
   .muted,
@@ -348,6 +442,16 @@
   }
   .sheet td:first-child {
     height: 66px;
+    background: var(--paper);
+  }
+  .sheet :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: inset -1px 0 var(--edge);
+  }
+  .sheet :is(.weekend, .holiday) td:first-child {
+    background: var(--weekend);
   }
   .datebtn {
     border: 0;
@@ -355,6 +459,7 @@
     padding: 3px;
     text-align: left;
     display: block;
+    min-height: 44px;
   }
   .datebtn strong,
   .datebtn small,
@@ -401,6 +506,9 @@
     border-color: var(--focus);
     outline: 1px solid var(--focus);
     outline-offset: 0;
+  }
+  .sheet input[aria-invalid='true'] {
+    border-color: var(--bad);
   }
   .sheet td.n,
   .nums {
@@ -450,7 +558,7 @@
   }
   .editor {
     display: grid;
-    grid-template-columns: minmax(180px, 22%) 1fr;
+    grid-template-columns: minmax(180px, 22%) minmax(0, 1fr);
   }
   .dates {
     border-right: 1px solid var(--edge);
@@ -495,15 +603,16 @@
   }
   .formgrid {
     display: grid;
-    grid-template-columns: 2fr 1fr;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 20px 28px;
   }
   .times {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
   .field {
+    min-width: 0;
     display: grid;
     gap: 7px;
     align-content: start;
@@ -573,6 +682,16 @@
   .simple th {
     background: var(--soft);
   }
+  .directory td,
+  .directory th {
+    overflow-wrap: anywhere;
+  }
+  .directory tbody th {
+    background: transparent;
+  }
+  .directory-label {
+    display: none;
+  }
   .negative {
     color: var(--bad);
     font-weight: 700;
@@ -600,6 +719,25 @@
   .admin-panels {
     display: grid;
     gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-table {
+    overflow: auto;
+    max-width: 100%;
+  }
+  .admin-table td {
+    overflow-wrap: anywhere;
+  }
+  .admin-table table {
+    min-width: 28rem;
+  }
+  .admin-panels > details {
+    min-width: 0;
+  }
+  .admin-panels > details > summary {
+    line-height: 1.4;
+    padding-block: 10px;
+    min-height: 44px;
   }
   details {
     padding: 10px 15px;
@@ -625,14 +763,69 @@
     grid-column: 1/-1;
   }
   dialog {
-    max-width: min(650px, 94vw);
-    max-height: 86vh;
-    overflow: auto;
+    width: min(34rem, calc(100% - 2rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    overflow: hidden;
     border: 1px solid var(--edge);
-    border-radius: 9px;
+    border-radius: 12px;
     background: var(--paper);
     color: var(--ink);
-    padding: 22px;
+    padding: 0;
+  }
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  .dialog-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+    padding: 12px 12px 12px 24px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .dialog-heading h2 {
+    margin: 0;
+    line-height: 1.25;
+  }
+  .dialog-heading .icon-button {
+    border-color: transparent;
+  }
+  #dialog-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 18px 24px 22px;
+  }
+  #dialog-body > :last-child {
+    margin-bottom: 0;
+  }
+  #dialog-body section + section {
+    border-top: 1px solid var(--edge);
+    padding-top: 12px;
+  }
+  .bank-breakdown {
+    padding-block: 4px 14px;
+  }
+  .bank-breakdown dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .bank-breakdown dt {
+    color: var(--muted);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+  .bank-breakdown dd {
+    margin: 2px 0 0;
+    font-size: 1.1rem;
+  }
+  .bank-breakdown dl > :last-child dd {
+    font-weight: 700;
   }
   dialog::backdrop {
     background: #16383e70;
@@ -645,9 +838,6 @@
     background: var(--soft);
     padding: 6px;
   }
-  .datejump {
-    width: 9.5rem;
-  }
   @media (max-width: 1000px) {
     header {
       gap: 8px;
@@ -656,10 +846,11 @@
       gap: 2px;
     }
     .editor {
-      grid-template-columns: 165px 1fr;
+      grid-template-columns: 165px minmax(0, 1fr);
     }
     .formgrid {
       gap: 16px;
+      grid-template-columns: minmax(0, 1fr);
     }
     .times {
       gap: 5px;
@@ -686,7 +877,7 @@
       justify-content: space-between;
     }
     nav button {
-      min-height: 41px;
+      min-height: 44px;
       padding: 6px;
       font-size: 0.87rem;
     }
@@ -707,9 +898,68 @@
     .bar h2 {
       font-size: 1rem;
     }
-    .datejump {
-      width: 8.4rem;
-      font-size: 0.8rem;
+    .calendar-toolbar,
+    .month-tools {
+      width: 100%;
+    }
+    .month-tools {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+    }
+    .month-tools h2 {
+      font-size: 1.15rem;
+    }
+    .month-tools .date-picker {
+      justify-self: start;
+    }
+    .save-line .textbtn,
+    .directory .textbtn {
+      min-height: 44px;
+    }
+    .directory,
+    .directory tbody,
+    .directory tbody tr,
+    .directory tbody th,
+    .directory tbody td {
+      display: block;
+    }
+    .directory thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    .directory tbody tr {
+      padding: 6px 14px 10px;
+      border-bottom: 1px solid var(--edge);
+    }
+    .directory tbody tr:last-child {
+      border-bottom: none;
+    }
+    .directory tbody :is(th, td) {
+      border: 0;
+      padding: 0;
+    }
+    .directory td:not(.unspecified) {
+      display: grid;
+      grid-template-columns: 6rem minmax(0, 1fr);
+      gap: 5px;
+      padding-block: 2px;
+    }
+    .directory td.unspecified {
+      display: none;
+    }
+    .directory-label {
+      display: inline;
+      color: var(--muted);
+    }
+    .dialog-heading {
+      padding: 8px 8px 8px 16px;
+    }
+    #dialog-body {
+      padding: 16px;
     }
     .desktop-only,
     .desktop-grid,
@@ -733,9 +983,6 @@
     .formgrid {
       grid-template-columns: 1fr;
       gap: 13px;
-    }
-    .times {
-      grid-template-columns: 1fr 1fr 1fr;
     }
     .field textarea[data-field='activities'] {
       min-height: 86px;
@@ -780,12 +1027,31 @@
   .sheet thead {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
   }
   @media (max-width: 700px) {
     .mobile-list {
-      max-height: calc(100dvh - 235px);
+      max-height: max(18rem, calc(100dvh - 18rem));
       overflow: auto;
+    }
+  }
+  @media (max-width: 480px) {
+    #account-name {
+      display: none;
+    }
+  }
+  @media (max-width: 380px) {
+    .times {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+    }
+    .times > :last-child {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: baseline;
+    }
+    .calculated {
+      padding: 0;
     }
   }
   .leave-dashboard {
@@ -829,17 +1095,17 @@
     color: var(--muted);
     font-weight: 600;
   }
-  .dashboard-date input {
+  .date-picker input {
     background: var(--paper);
     color: var(--ink);
-    min-height: 42px;
+    min-height: 44px;
     width: 10rem;
   }
-  .dashboard-picker {
+  .date-picker {
     position: relative;
     display: inline-flex;
   }
-  .dashboard-picker time {
+  .date-picker time {
     position: absolute;
     inset: 2px 2.1rem 2px 6px;
     display: grid;
@@ -849,7 +1115,7 @@
     background: var(--paper);
     color: var(--ink);
   }
-  .dashboard-picker:focus-within time {
+  .date-picker:focus-within time {
     visibility: hidden;
   }
   .usage-panel {
@@ -1074,7 +1340,7 @@
     }
     .bank-switch button {
       transition: none;
-      min-height: 40px;
+      min-height: 44px;
       padding: 6px 13px;
       border: 0;
       background: transparent;
@@ -1181,7 +1447,8 @@
     }
     .balance-details,
     .person-link {
-      min-height: 25px;
+      min-height: 44px;
+      width: 100%;
     }
     .bank-switch {
       display: flex;

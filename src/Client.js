@@ -176,9 +176,10 @@
         example = k === 'checkIn' ? '9:00 am' : '5:00 pm';
       return (
         '<input type="text" data-clock="1" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12"' +
+        (draft !== undefined && readClock_(draft) === null ? ' aria-invalid="true"' : '') +
         common +
         ' placeholder="' +
-        example +
+        (full ? example : '') +
         '" title="India time, for example ' +
         example +
         '" value="' +
@@ -238,8 +239,8 @@
       '</output></div>';
     return (
       '<div class="formgrid"><div class="times">' +
-      labelControl('Check-in', control(d, 'checkIn', v.checkIn)) +
-      labelControl('Check-out', control(d, 'checkOut', v.checkOut)) +
+      labelControl('Check-in', control(d, 'checkIn', v.checkIn, true)) +
+      labelControl('Check-out', control(d, 'checkOut', v.checkOut, true)) +
       calc +
       '</div>' +
       labelControl('Leave', control(d, 'leave', v.leave)) +
@@ -295,21 +296,24 @@
     }
     for (const el of all('[data-status]')) {
       el.className = cls;
+      el.hidden = !editable() && !queue.items.length && !clockDrafts.size;
       if (el.textContent !== label) el.textContent = label;
     }
     for (const b of all('[data-action=review]')) b.hidden = !blocked && !failed;
   }
+  function datePicker(id, date, label) {
+    return `<span class="date-picker"><input type="date" id="${id}" aria-label="${label}" value="${esc(date)}"><time aria-hidden="true" datetime="${esc(date)}">${esc(longDate(date))}</time></span>`;
+  }
   function monthToolbar() {
     return (
-      '<div class="bar"><div class="group"><h2>' +
+      '<div class="bar calendar-toolbar"><div class="month-tools"><h2>' +
       esc(monthName(S.month + '-01')) +
       '</h2>' +
-      button('prev', '‹') +
-      button('next', '›') +
+      '<div class="month-paging"><button type="button" class="month-arrow" data-action="prev" aria-label="Previous month" title="Previous month"></button>' +
+      '<button type="button" class="month-arrow" data-action="next" aria-label="Next month" title="Next month"></button></div>' +
+      datePicker('jump', S.date, 'Go to date') +
       button('today', 'Today') +
-      '<input title="Go to date" aria-label="Go to date" type="date" class="datejump" id="jump" value="' +
-      S.date +
-      '"></div><div class="seg"><button data-action="grid" aria-pressed="' +
+      '</div><div class="seg" role="group" aria-label="Calendar view"><button data-action="grid" aria-pressed="' +
       (S.view === 'grid') +
       '">Calendar</button><button data-action="day" aria-pressed="' +
       (S.view === 'day') +
@@ -326,7 +330,17 @@
     const target = desiredTop ?? Math.max(0, (list.clientHeight - row.offsetHeight) / 2);
     list.scrollTop += top - target;
   }
-  function renderSheet(scroll = false) {
+  function sheetFocus() {
+    const el = document.activeElement;
+    if (!el?.closest('#main')) return '';
+    if (['fy', 'jump', 'reason'].includes(el.id)) return '#' + el.id;
+    if (el.dataset.open) return '[data-select="' + el.dataset.open + '"]';
+    for (const key of ['expand', 'select', 'action']) {
+      if (el.dataset[key]) return '[data-' + key + '="' + el.dataset[key] + '"]';
+    }
+    return '';
+  }
+  function renderSheet(scroll = false, focus = sheetFocus()) {
     const positions = scroll
       ? []
       : ['.mobile-list', '.dates', '.desktop-grid .scroll'].map((selector) => [
@@ -338,12 +352,13 @@
       fy = fiscal(S.date),
       years = [...new Set([...S.years, fy])].sort((a, b) => b - a);
     const head =
-      '<div class="heading"><h1>' +
+      '<div class="heading sheet-heading"><div class="sheet-title"><h1>' +
       esc(other() ? p.name + '’s timesheet' : 'My timesheet') +
-      '</h1><div class="group">' +
+      '</h1><div class="save-line">' +
+      (editable() ? '' : '<span class="read-only">View only</span>') +
       indicator() +
       (S.instructions ? button('instructions', 'Staff instructions', 'textbtn') : '') +
-      '<label for="fy">Financial year</label><select id="fy">' +
+      '</div></div><label class="year-picker" for="fy">Financial year<select id="fy">' +
       years
         .map(
           (y) =>
@@ -358,7 +373,7 @@
             '</option>'
         )
         .join('') +
-      '</select></div></div>';
+      '</select></label></div>';
     const reason =
       other() && hr()
         ? '<div class="banner"><label>Reason for HR corrections <input id="reason" maxlength="600" value="' +
@@ -415,7 +430,7 @@
         })
         .join('');
       desktop =
-        '<div class="surface desktop-grid"><div class="scroll"><table class="sheet"><colgroup>' +
+        '<div class="surface desktop-grid"><div class="scroll" role="region" aria-label="Monthly timesheet" tabindex="0"><table class="sheet"><colgroup>' +
         [11, 9, 9, 7.5, 23, 11, 6.25, 6.25, 17].map((w) => '<col style="width:' + w + '%">').join('') +
         '</colgroup><thead><tr>' +
         [
@@ -440,7 +455,11 @@
           .join('') +
         '</tr></thead><tbody>' +
         rows +
-        '</tbody></table></div><div class="foot"><span class="sub">Tab moves between fields. Ctrl + Enter moves to the next date.</span></div></div>';
+        '</tbody></table></div>' +
+        (editable()
+          ? '<div class="foot"><span class="sub">Tab moves between fields. Ctrl + Enter moves to the next date.</span></div>'
+          : '') +
+        '</div>';
     } else {
       const list = days
         .map(
@@ -453,7 +472,9 @@
             d.slice(-2) +
             '</span><span class="desc"><strong>' +
             weekday(d) +
-            '</strong><small>' +
+            '</strong><small data-summary="' +
+            d +
+            '">' +
             esc(duration(fields(d)) || S.monthData.labels[d] || 'No completed hours') +
             '</small></span>' +
             (d === S.today ? '<span class="marker">Today</span>' : '') +
@@ -485,16 +506,18 @@
             esc(dateInfo(d)) +
             '</strong> · ' +
             weekday(d) +
-            '</span><span class="sub">' +
+            '</span><span class="sub"><span data-summary="' +
+            d +
+            '">' +
             esc(duration(fields(d)) || S.monthData.labels[d] || '') +
-            ' ' +
-            (S.expanded === d ? '▴' : '▾') +
-            '</span></button>' +
+            '</span> ' +
+            '<span class="row-chevron" aria-hidden="true"></span></span></button>' +
             (S.expanded === d ? '<div class="mobile-form">' + dayForm(d) + '</div>' : '')
         )
         .join('') +
       '</div>';
     $('#main').innerHTML = head + monthToolbar() + reason + desktop + mobile;
+    if (focus) $(focus)?.focus({ preventScroll: true });
     for (const [selector, offset] of positions) {
       const list = $(selector);
       if (list) list.scrollTop = offset;
@@ -512,11 +535,11 @@
     grow();
   }
   function grow() {
-    for (const el of all('.sheet textarea'))
-      if (el.offsetWidth) {
-        el.style.height = 'auto';
-        el.style.height = Math.min(180, Math.max(42, el.scrollHeight + 2)) + 'px';
-      }
+    if (!$('.sheet')?.offsetWidth) return;
+    const boxes = all('.sheet textarea');
+    for (const el of boxes) el.style.height = 'auto';
+    const heights = boxes.map((el) => Math.min(180, Math.max(42, el.scrollHeight + 2)));
+    boxes.forEach((el, i) => (el.style.height = heights[i] + 'px'));
   }
   function remember(employee, entry) {
     if (!entry) return;
@@ -528,15 +551,26 @@
     const seq = ++S.seq,
       employee = S.employee,
       month = S.month;
-    const [data, years] = await Promise.all([
-      api('month', { employee, month }),
-      api('years', { employee })
-    ]);
+    const focus = sheetFocus();
+    const main = $('#main');
+    if (!S.monthData) main.innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
+    let data, years;
+    try {
+      [data, years] = await Promise.all([api('month', { employee, month }), api('years', { employee })]);
+    } catch (error) {
+      if (seq === S.seq)
+        main.innerHTML =
+          '<h1>Timesheet</h1><p role="alert">' +
+          esc(error.message) +
+          '</p>' +
+          button('retry-sheet', 'Try again');
+      return;
+    }
     if (seq !== S.seq || S.page !== 'sheet') return;
     S.monthData = data;
     S.years = years;
     for (const e of data.entries) remember(employee, e);
-    renderSheet(scroll);
+    renderSheet(scroll, document.activeElement === document.body ? focus : sheetFocus());
   }
   async function goDate(d, scroll = true) {
     if (!/^\d{4}-\d\d-\d\d$/.test(d)) return;
@@ -545,91 +579,127 @@
     S.date = d;
     S.expanded = d;
     S.month = month;
+    if (changed) S.monthData = null;
     if (changed || !S.monthData) await loadSheet(scroll);
     else renderSheet(scroll);
   }
   function paintSelection(d) {
     S.date = d;
     const j = $('#jump');
-    if (j) j.value = d;
-    for (const row of all('tr.selected')) row.classList.remove('selected');
-    $('[data-row="' + d + '"]')?.classList.add('selected');
+    if (j && j.value !== d) {
+      j.value = d;
+      const stamp = j.nextElementSibling;
+      stamp.dateTime = d;
+      stamp.textContent = longDate(d);
+    }
+    const old = $('.sheet tr.selected');
+    if (old?.dataset.row !== d) {
+      old?.classList.remove('selected');
+      $('[data-row="' + d + '"]')?.classList.add('selected');
+    }
   }
-  function modal(html) {
-    const d = $('#dialog');
+  const dialog = $('#dialog');
+  let dialogOpener;
+  function modal(title, html, opener = document.activeElement) {
+    if (!dialog.open) dialogOpener = opener;
+    $('#dialog-title').textContent = title;
     $('#dialog-body').innerHTML = html;
-    if (!d.open) d.showModal();
+    if (!dialog.open) dialog.showModal();
+    $('#dialog-body').scrollTop = 0;
+    $('#close-dialog').focus({ preventScroll: true });
   }
-  function editReview() {
+  dialog.addEventListener('close', () => {
+    if (dialogOpener?.isConnected) dialogOpener.focus({ preventScroll: true });
+    dialogOpener = null;
+  });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.close();
+    }
+  });
+  function editReview(opener) {
     const items = queue.items.filter((i) => i.block || i.retries);
     modal(
-      '<h2>Pending edits</h2>' +
-        items
-          .map(
-            (i) =>
-              '<section><h3>' +
-              esc(short(i.date)) +
-              '</h3><p>' +
-              esc(
-                i.block === 'conflict'
-                  ? 'Someone changed this entry while you were editing it.'
-                  : i.message || 'Waiting to retry.'
-              ) +
-              '</p>' +
-              (i.conflicts || [])
-                .map(
-                  (k) =>
-                    '<p>' +
-                    esc(k) +
-                    '</p><div class="conflictval">Your edit: ' +
-                    esc(fieldText(k, i.patch[k])) +
-                    '<br>Current entry: ' +
-                    esc(fieldText(k, i.server?.[k])) +
-                    '</div>'
-                )
-                .join('') +
-              '<div class="group"><button data-resolve="' +
-              esc(i.request) +
-              '" data-keep="1">' +
-              (i.block === 'conflict' ? 'Use my edit' : 'Retry') +
-              '</button><button data-resolve="' +
-              esc(i.request) +
-              '" data-keep="0">Use current entry</button></div></section>'
-          )
-          .join('')
+      'Pending edits',
+      items
+        .map(
+          (i) =>
+            '<section><h3>' +
+            esc(short(i.date)) +
+            '</h3><p>' +
+            esc(
+              i.block === 'conflict'
+                ? 'Someone changed this entry while you were editing it.'
+                : i.message || 'Waiting to retry.'
+            ) +
+            '</p>' +
+            (i.conflicts || [])
+              .map(
+                (k) =>
+                  '<p>' +
+                  esc(k) +
+                  '</p><div class="conflictval">Your edit: ' +
+                  esc(fieldText(k, i.patch[k])) +
+                  '<br>Current entry: ' +
+                  esc(fieldText(k, i.server?.[k])) +
+                  '</div>'
+              )
+              .join('') +
+            '<div class="group"><button data-resolve="' +
+            esc(i.request) +
+            '" data-keep="1">' +
+            (i.block === 'conflict' ? 'Use my edit' : 'Retry') +
+            '</button><button data-resolve="' +
+            esc(i.request) +
+            '" data-keep="0">Use current entry</button></div></section>'
+        )
+        .join(''),
+      opener
     );
   }
   async function show(page, scroll = true) {
     S.page = page;
     const seq = ++S.seq;
+    const activeTab = page === 'sheet' && other() ? 'team' : page;
     for (const b of all('nav button'))
-      b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
+      b.setAttribute('aria-current', b.dataset.page === activeTab ? 'page' : 'false');
     if (page === 'sheet') {
-      if (!S.monthData)
-        $('#main').innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
       await loadSheet(scroll);
       return;
     }
     if (page === 'team') {
       const active = S.people.filter((p) => p.active || hr());
       $('#main').innerHTML =
-        '<h1>Team</h1><div class="surface scroll"><table class="simple"><thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Supervisor</th><th scope="col">Mentor</th></tr></thead><tbody>' +
+        '<h1>Team</h1><div class="surface"><table class="simple directory" role="table" aria-label="Team directory"><thead role="rowgroup"><tr role="row"><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Supervisor</th><th scope="col">Mentor</th></tr></thead><tbody role="rowgroup">' +
         active
           .map(
             (p) =>
-              '<tr><td><button class="textbtn" data-person="' +
+              '<tr role="row"><th role="rowheader" scope="row"><button class="textbtn" data-person="' +
               esc(p.id) +
               '">' +
               esc(p.name) +
               '</button>' +
               (p.active ? '' : ' <small>Archived</small>') +
-              '</td><td>' +
-              esc(p.position) +
-              '</td><td>' +
-              esc(p.supervisor) +
-              '</td><td>' +
-              esc(p.mentor) +
-              '</td></tr>'
+              '</th>' +
+              [
+                ['Role', p.position],
+                ['Supervisor', p.supervisor],
+                ['Mentor', p.mentor]
+              ]
+                .map(
+                  ([label, value]) =>
+                    '<td role="cell"' +
+                    (value ? '' : ' class="unspecified"') +
+                    '><span class="directory-label" aria-hidden="true">' +
+                    label +
+                    '</span>' +
+                    esc(value || '–') +
+                    '</td>'
+                )
+                .join('') +
+              '</tr>'
           )
           .join('') +
         '</tbody></table></div>';
@@ -637,6 +707,7 @@
     }
     if (page === 'dashboard') {
       const asOf = S.balanceDate || S.today;
+      const restoreDate = document.activeElement?.id === 'balance-date';
       $('#main').innerHTML =
         '<div class="leave-dashboard"><h1>Leave dashboard</h1><p role="status">Loading team balances…</p></div>';
       let data;
@@ -653,10 +724,23 @@
       if (seq !== S.seq) return;
       S.balances = data;
       $('#main').innerHTML = dashboardView(data, asOf);
+      if (restoreDate && document.activeElement === document.body)
+        $('#balance-date').focus({ preventScroll: true });
       return;
     }
     if (page === 'admin') {
-      const data = await api('admin');
+      $('#main').innerHTML = '<h1>HR and operations</h1><p role="status">Opening HR and operations…</p>';
+      let data;
+      try {
+        data = await api('admin');
+      } catch (error) {
+        if (seq === S.seq)
+          $('#main').innerHTML =
+            '<h1>HR and operations</h1><p role="alert">' +
+            esc(error.message) +
+            '</p><button data-page="admin">Try again</button>';
+        return;
+      }
       if (seq !== S.seq) return;
       S.admin = data;
       renderAdmin();
@@ -696,32 +780,33 @@
     if (el.dataset.balance) {
       const row = S.balances.find((r) => r.person.id === el.dataset.balance);
       if (!row) return;
-      const banks = { casual: 'Casual Leave', care: 'Care Leave', comp: 'Comp-off' };
-      return modal(
-        '<h2>' +
-          esc(row.person.name) +
-          '’s leave</h2><p>Financial year through ' +
-          esc(longDate(row.asOf, { day: 'numeric', month: 'long', year: 'numeric' })) +
-          '</p><div class="scroll"><table class="simple nums"><thead><tr><th scope="col">Days</th><th scope="col">Earned</th><th scope="col">Used</th><th scope="col">Adjusted</th><th scope="col">Available</th></tr></thead><tbody>' +
-          Object.entries(banks)
+      const banks = Object.entries(dashboardBanks)
+        .map(([key, label]) => {
+          const amounts = {
+            Earned: row.detail[key].earned,
+            Used: row.detail[key].used,
+            Adjusted: row.detail[key].adjusted,
+            Available: row[key]
+          };
+          const figures = Object.entries(amounts)
             .map(
-              ([k, name]) =>
-                '<tr><th scope="row">' +
-                name +
-                '</th><td>' +
-                row.detail[k].earned +
-                '</td><td>' +
-                row.detail[k].used +
-                '</td><td>' +
-                row.detail[k].adjusted +
-                '</td><td>' +
-                row[k] +
-                '</td></tr>'
+              ([metric, value]) =>
+                `<div><dt>${metric}</dt><dd${value < 0 ? ' class="negative"' : ''}>${daysFormat.format(value)}</dd></div>`
             )
-            .join('') +
-          '</tbody></table></div><p class="sub">Available comp-off includes unexpired credits carried forward. The outstanding shortfall is ' +
+            .join('');
+          return `<section class="bank-breakdown"><h3>${label}</h3><dl>${figures}</dl></section>`;
+        })
+        .join('');
+      return modal(
+        row.person.name + '’s leave',
+        '<p class="sub">Financial year through ' +
+          esc(longDate(row.asOf, { day: 'numeric', month: 'long', year: 'numeric' })) +
+          '</p>' +
+          banks +
+          '<p class="sub">Available comp-off includes unexpired credits carried forward. The outstanding shortfall is ' +
           row.detail.comp.shortfall +
-          (row.detail.comp.shortfall === 1 ? ' day.</p>' : ' days.</p>')
+          (row.detail.comp.shortfall === 1 ? ' day.</p>' : ' days.</p>'),
+        el
       );
     }
     if (el.dataset.open) {
@@ -750,9 +835,10 @@
     if (el.id === 'close-dialog') return $('#dialog').close();
     const act = el.dataset.action;
     if (!act) return;
-    if (act === 'review') return editReview();
+    if (act === 'retry-sheet') return loadSheet();
+    if (act === 'review') return editReview(el);
     if (act === 'instructions')
-      return modal('<h2>Staff instructions</h2><p class="note">' + esc(S.instructions) + '</p>');
+      return modal('Staff instructions', '<p class="note">' + esc(S.instructions) + '</p>', el);
     if (act === 'today') return goDate(S.today);
     if (act === 'prev' || act === 'next')
       return goDate(monthShift(S.month, act === 'prev' ? -1 : 1) + '-01');
@@ -798,6 +884,11 @@
     queue.edit(S.employee, d, k, value, before, S.reason);
     const v = fields(d);
     for (const o of all('[data-total="' + d + '"]')) o.textContent = duration(v) || '–';
+    if (isClock(k)) {
+      for (const summary of all('[data-summary="' + d + '"]'))
+        summary.textContent =
+          duration(v) || S.monthData.labels[d] || (summary.matches('small') ? 'No completed hours' : '');
+    }
     for (const o of all('[data-used="' + d + '"]'))
       o.textContent = v.leave.startsWith('comp:') ? String(Number(v.leave.slice(-1)) / 2) : '0';
     if (el.tagName === 'TEXTAREA' && el.closest('.sheet')) {
@@ -872,6 +963,7 @@
       instructions: b.instructions
     });
     $('#account-name').textContent = b.actor.name;
+    $('#account-full-name').textContent = b.actor.name;
     $('#account-email').textContent = b.actor.email;
     $('#account-avatar').textContent = b.actor.name
       .trim()

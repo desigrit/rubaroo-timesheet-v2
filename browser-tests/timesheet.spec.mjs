@@ -94,6 +94,12 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await page.getByRole('button', { name: 'Team', exact: true }).click();
   await page.getByRole('button', { name: 'Workshop Coordinator' }).click();
   await expect(page.locator('h1')).toContainText('Workshop Coordinator');
+  await expect(page.getByRole('button', { name: 'Team', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
+  await expect(page.getByText('View only', { exact: true })).toBeVisible();
+  await expect(page.getByText('All changes saved', { exact: true })).toBeHidden();
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
   await expect(page.locator('[data-row="2026-12-01"] .cout')).toHaveText('4:30 pm');
   await page.getByRole('button', { name: 'Dashboard', exact: true }).click();

@@ -5,6 +5,7 @@ test('Pride colours all six routes in light and dark at desktop and phone widths
   page,
   browserName
 }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?as=hr-team&view=home');
   const settings = page.getByRole('button', { name: 'Appearance settings' });
   const dialog = page.getByRole('dialog', { name: 'Appearance' });

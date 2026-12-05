@@ -3479,7 +3479,15 @@
       background: var(--sky);
     }
     :root[data-palette='pride'] .sheet-heading {
-      row-gap: 5px;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+    }
+    :root[data-palette='pride'] .sheet-actions {
+      width: auto;
+    }
+    :root[data-palette='pride'] .guide-cover p {
+      padding-inline-end: min(15vw, 70px);
     }
   }
 </style>

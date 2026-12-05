@@ -475,7 +475,7 @@
         .join('') +
       '</select></label>' +
       button('export-excel', 'Download Excel') +
-      '</div></div>';
+      '</div></div><p id="excel-ready" class="file-ready" role="status"></p>';
     const reason =
       other() && hr()
         ? '<div class="banner"><label>Reason for HR corrections <input id="reason" maxlength="600" value="' +
@@ -726,16 +726,25 @@
   }
   const dialog = $('#dialog');
   let dialogOpener;
-  function downloadBytes(name, bytes, type) {
+  const downloadUrls = new Map();
+  function downloadBytes(name, bytes, type, slot, label) {
     const url = URL.createObjectURL(new Blob([bytes], { type }));
     const link = document.createElement('a');
     link.href = url;
     link.download = name;
     link.target = '_self';
-    document.body.appendChild(link);
+    link.textContent = label;
+    if (slot) {
+      const old = downloadUrls.get(type);
+      if (old) URL.revokeObjectURL(old);
+      downloadUrls.set(type, url);
+      slot.replaceChildren(document.createTextNode('File ready. '), link);
+    } else document.body.appendChild(link);
     link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (!slot) {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
   }
   async function downloadTimesheet(button) {
     if (button.disabled) return;
@@ -764,9 +773,12 @@
       downloadBytes(
         safe + ' - Timesheet FY ' + year + '-' + String(year + 1).slice(-2) + '.xlsx',
         timesheetWorkbook_(data, fflate),
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        S.page === 'sheet' && S.employee === employee && fiscal(S.date) === year
+          ? $('#excel-ready')
+          : null,
+        'Download the Excel file'
       );
-      announce('Excel workbook downloaded.');
     } finally {
       button.disabled = false;
       button.textContent = 'Download Excel';

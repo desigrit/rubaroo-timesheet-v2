@@ -15,6 +15,9 @@ test('staff download a colleague’s selected financial year as an Excel workboo
   const target = info.outputPath('staff-workbook.xlsx');
   await mkdir(info.outputDir, { recursive: true });
   await file.saveAs(target);
+  const repeat = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download the Excel file' }).click();
+  expect((await repeat).suggestedFilename()).toBe(file.suggestedFilename());
   const sheet = strFromU8(unzipSync(new Uint8Array(await readFile(target)))['xl/worksheets/sheet1.xml']);
   expect(sheet).toContain('Planned the December programme.');
   expect(sheet).toContain('1 April 2026 to 31 March 2027');
@@ -38,6 +41,7 @@ test('HR downloads a backup, uploads it, reviews verification, and explicitly re
   const path = info.outputPath('timesheet-backup.zip');
   await mkdir(info.outputDir, { recursive: true });
   await file.saveAs(path);
+  await expect(page.getByRole('link', { name: 'Download the backup ZIP' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Restore backup', exact: true }).click();
   await page.getByLabel('Backup ZIP file').setInputFiles(path);

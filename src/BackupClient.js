@@ -54,9 +54,10 @@ async function downloadBackup(folder) {
     downloadBytes(
       'Rubaroo Timesheet ' + stamp + '.zip',
       fflate.zipSync(files, { level: 0 }),
-      'application/zip'
+      'application/zip',
+      dialog.open && $('#dialog-title').textContent === 'Nightly backups' ? $('#backup-progress') : null,
+      'Download the backup ZIP'
     );
-    backupProgress('Backup downloaded.');
   } finally {
     backupTransfer = false;
   }

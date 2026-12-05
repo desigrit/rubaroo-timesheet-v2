@@ -107,22 +107,22 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await expect(page.getByRole('columnheader', { name: 'Comp-off', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
-  await expect(page.getByText('Staff and access')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Staff and access' })).toBeVisible();
 });
-test('a partial clock edit survives reload and saves only after am or pm is entered', async ({
+test('a partial clock edit survives reload and a compact 24-hour time saves in 12-hour format', async ({
   page
 }) => {
   await page.goto('/?as=staff-one');
   const time = cell(page, '2026-12-01', 'checkOut');
-  await time.fill('5:15');
+  await time.fill('19:');
   await time.press('Tab');
   await expect(time).toHaveAttribute('aria-invalid', 'true');
   await page.reload();
-  await expect(time).toHaveValue('5:15');
-  await time.fill('5:15 PM');
+  await expect(time).toHaveValue('19:');
+  await time.fill('1930');
   await time.press('Tab');
-  await expect(time).toHaveValue('5:15 pm');
+  await expect(time).toHaveValue('7:30 pm');
   await expect(page.locator('[data-status]').first()).toHaveText('All changes saved');
   await page.reload();
-  await expect(time).toHaveValue('5:15 pm');
+  await expect(time).toHaveValue('7:30 pm');
 });

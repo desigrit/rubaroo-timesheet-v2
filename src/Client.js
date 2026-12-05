@@ -43,6 +43,13 @@
     monthData: null
   };
   let queue, flashTimer, tabId, clockDraftKey;
+  const cachedMonths = new Map();
+  function cacheMonth(employee, month, data) {
+    const key = employee + '~' + month;
+    cachedMonths.delete(key);
+    cachedMonths.set(key, { data, at: Date.now() });
+    if (cachedMonths.size > 12) cachedMonths.delete(cachedMonths.keys().next().value);
+  }
   let clockDrafts = new Map();
   const isClock = (field) => field === 'checkIn' || field === 'checkOut';
   const fieldText = (field, value) => (isClock(field) ? displayClock_(value) : value);
@@ -142,6 +149,14 @@
       s += '<option selected value="' + esc(val) + '">' + esc(val) + '</option>';
     return s;
   }
+  function leaveTone(value) {
+    const bank = (value || '').split(':')[0];
+    return ['comp', 'care', 'casual'].includes(bank) ? bank : bank ? 'custom' : 'none';
+  }
+  function leaveChip(d, v) {
+    if (!v) return '';
+    return `<span class="leave-chip" data-leave-tone="${leaveTone(v)}">${esc((typesOn(d)[v.split(':')[0]] || v) + (v.endsWith(':1') ? ' · half day' : ''))}</span>`;
+  }
   function control(d, k, v, full = false) {
     const common =
       ' data-field="' +
@@ -161,6 +176,7 @@
           short(d)
       ) +
       '"';
+    if (!editable() && k === 'leave' && v) return leaveChip(d, v);
     if (!editable())
       return (
         '<span class="note">' +
@@ -175,7 +191,7 @@
       const draft = clockDrafts.get(clockKey(d, k)),
         example = k === 'checkIn' ? '9:00 am' : '5:00 pm';
       return (
-        '<input type="text" data-clock="1" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12"' +
+        '<input type="text" data-clock="1" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20"' +
         (draft !== undefined && readClock_(draft) === null ? ' aria-invalid="true"' : '') +
         common +
         ' placeholder="' +
@@ -187,7 +203,16 @@
         '">'
       );
     }
-    if (k === 'leave') return '<select' + common + '>' + leaveOptions(d, v) + '</select>';
+    if (k === 'leave')
+      return (
+        '<select class="leave-choice" data-leave-tone="' +
+        leaveTone(v) +
+        '"' +
+        common +
+        '>' +
+        leaveOptions(d, v) +
+        '</select>'
+      );
     return (
       '<textarea' +
       common +
@@ -309,8 +334,8 @@
       '<div class="bar calendar-toolbar"><div class="month-tools"><h2>' +
       esc(monthName(S.month + '-01')) +
       '</h2>' +
-      '<div class="month-paging"><button type="button" class="month-arrow" data-action="prev" aria-label="Previous month" title="Previous month"></button>' +
-      '<button type="button" class="month-arrow" data-action="next" aria-label="Next month" title="Next month"></button></div>' +
+      '<div class="month-paging"><button type="button" data-action="prev">Previous month</button>' +
+      '<button type="button" data-action="next">Next month</button></div>' +
       datePicker('jump', S.date, 'Go to date') +
       button('today', 'Today') +
       '</div><div class="seg" role="group" aria-label="Calendar view"><button data-action="grid" aria-pressed="' +
@@ -506,7 +531,11 @@
             esc(dateInfo(d)) +
             '</strong> · ' +
             weekday(d) +
-            '</span><span class="sub"><span data-summary="' +
+            '</span><span class="sub"><span data-row-leave="' +
+            d +
+            '">' +
+            leaveChip(d, fields(d).leave) +
+            '</span> <span data-summary="' +
             d +
             '">' +
             esc(duration(fields(d)) || S.monthData.labels[d] || '') +
@@ -553,11 +582,18 @@
       month = S.month;
     const focus = sheetFocus();
     const main = $('#main');
-    if (!S.monthData) main.innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
-    let data, years;
+    const key = employee + '~' + month;
+    const cached = cachedMonths.get(key);
+    let data = cached && Date.now() - cached.at < 60000 ? cached.data : null;
+    if (!data && !S.monthData)
+      main.innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
     try {
-      [data, years] = await Promise.all([api('month', { employee, month }), api('years', { employee })]);
+      if (!data) {
+        data = await api('month', { employee, month });
+        if (seq === S.seq) cacheMonth(employee, month, data);
+      }
     } catch (error) {
+      cachedMonths.delete(key);
       if (seq === S.seq)
         main.innerHTML =
           '<h1>Timesheet</h1><p role="alert">' +
@@ -568,7 +604,7 @@
     }
     if (seq !== S.seq || S.page !== 'sheet') return;
     S.monthData = data;
-    S.years = years;
+    S.years = data.years;
     for (const e of data.entries) remember(employee, e);
     renderSheet(scroll, document.activeElement === document.body ? focus : sheetFocus());
   }
@@ -669,42 +705,8 @@
       await loadSheet(scroll);
       return;
     }
-    if (page === 'team') {
-      const active = S.people.filter((p) => p.active || hr());
-      $('#main').innerHTML =
-        '<h1>Team</h1><div class="surface"><table class="simple directory" role="table" aria-label="Team directory"><thead role="rowgroup"><tr role="row"><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Supervisor</th><th scope="col">Mentor</th></tr></thead><tbody role="rowgroup">' +
-        active
-          .map(
-            (p) =>
-              '<tr role="row"><th role="rowheader" scope="row"><button class="textbtn" data-person="' +
-              esc(p.id) +
-              '">' +
-              esc(p.name) +
-              '</button>' +
-              (p.active ? '' : ' <small>Archived</small>') +
-              '</th>' +
-              [
-                ['Role', p.position],
-                ['Supervisor', p.supervisor],
-                ['Mentor', p.mentor]
-              ]
-                .map(
-                  ([label, value]) =>
-                    '<td role="cell"' +
-                    (value ? '' : ' class="unspecified"') +
-                    '><span class="directory-label" aria-hidden="true">' +
-                    label +
-                    '</span>' +
-                    esc(value || '–') +
-                    '</td>'
-                )
-                .join('') +
-              '</tr>'
-          )
-          .join('') +
-        '</tbody></table></div>';
-      return;
-    }
+    if (page === 'team') return renderDirectory();
+    if (page === 'instructions') return renderInstructions();
     if (page === 'dashboard') {
       const asOf = S.balanceDate || S.today;
       const restoreDate = document.activeElement?.id === 'balance-date';
@@ -743,6 +745,7 @@
       }
       if (seq !== S.seq) return;
       S.admin = data;
+      setYearReminder(data.yearReminder);
       renderAdmin();
     }
   }
@@ -770,6 +773,17 @@
     if (el.dataset.page)
       return el.dataset.page === 'sheet' ? openPerson(S.actor.id) : show(el.dataset.page);
     if (el.dataset.person) return openPerson(el.dataset.person);
+    if (el.dataset.hrSection) return selectHrSection(el.dataset.hrSection);
+    if (el.dataset.action === 'review-fy') {
+      S.hrSection = 'year';
+      S.hrYear = S.yearReminder.year;
+      if (S.page === 'admin' && S.admin) {
+        selectHrSection('year', true);
+        renderYearForm();
+        return;
+      }
+      return show('admin');
+    }
     if (el.dataset.showBank) {
       S.balanceBank = el.dataset.showBank;
       $('.leave-dashboard').dataset.bank = S.balanceBank;
@@ -788,6 +802,7 @@
             Adjusted: row.detail[key].adjusted,
             Available: row[key]
           };
+          if (key === 'comp') amounts['Expired unused'] = row.detail.comp.expired || 0;
           const figures = Object.entries(amounts)
             .map(
               ([metric, value]) =>
@@ -803,6 +818,7 @@
           esc(longDate(row.asOf, { day: 'numeric', month: 'long', year: 'numeric' })) +
           '</p>' +
           banks +
+          expiredCreditList(row.detail.comp.expiredCredits || []) +
           '<p class="sub">Available comp-off includes unexpired credits carried forward. The outstanding shortfall is ' +
           row.detail.comp.shortfall +
           (row.detail.comp.shortfall === 1 ? ' day.</p>' : ' days.</p>'),
@@ -866,17 +882,25 @@
     let value = el.value;
     if (el.dataset.clock) {
       value = readClock_(value);
-      if (value === null || (value === '' && !finished)) {
+      const complete =
+        /^\d{4}$/.test(el.value.trim()) ||
+        /m\.?$/i.test(el.value.trim()) ||
+        /^(noon|midnight|midday)$/i.test(el.value.trim());
+      if (value === null || (!finished && !complete)) {
         clockDraft(d, k, el.value);
         if (finished && value === null) {
           el.setAttribute('aria-invalid', 'true');
-          announce('Enter a time with am or pm, for example 9:05 am.');
+          announce('Check the time. You can enter 1930, 19:30 or 7:30 pm.');
         }
         return;
       }
       el.removeAttribute('aria-invalid');
       clockDraft(d, k, null);
       if (finished) el.value = displayClock_(value);
+    }
+    if (k === 'leave') {
+      el.dataset.leaveTone = leaveTone(value);
+      for (const chip of all('[data-row-leave="' + d + '"]')) chip.innerHTML = leaveChip(d, value);
     }
     const before = fields(d)[k];
     if (before === value) return;
@@ -907,8 +931,7 @@
     let task;
     if (t.dataset.field) return handleField(t, true);
     if (t.id === 'fy') {
-      const month = Number(S.month.slice(5));
-      task = goDate(String(Number(t.value) + (month < 4 ? 1 : 0)) + '-' + S.month.slice(5) + '-01');
+      task = goDate(Number(t.value) === fiscal(S.today) ? S.today : t.value + '-04-01');
     }
     if (t.id === 'jump') task = goDate(t.value);
     if (t.id === 'balance-date' && t.value) {
@@ -922,10 +945,16 @@
     if (t.id === 'admin-person') {
       renderPersonForm(t.value);
     }
+    if (t.id === 'hr-sections') selectHrSection(t.value);
+    if (t.id === 'hr-year') {
+      S.hrYear = Number(t.value);
+      renderYearForm();
+    }
     Promise.resolve(task).catch(onError);
   });
   document.addEventListener('keydown', (e) => {
     const t = e.target;
+    if (e.key === 'Enter' && t.dataset.clock) handleField(t, true);
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && t.dataset.field) {
       e.preventDefault();
       const d = ISO(new Date(utc(t.dataset.date).getTime() + 86400000)),
@@ -951,7 +980,14 @@
     }
   });
   async function setup() {
-    const b = await api('bootstrap');
+    const route = window.google?.script?.run ? document.body.dataset.launchRoute : location.search;
+    const params = Object.fromEntries(new URLSearchParams(route));
+    const b = await api('bootstrap', {
+      calendar: true,
+      employee: params.employee || '',
+      date: params.date || '',
+      view: params.view || ''
+    });
     Object.assign(S, {
       actor: b.actor,
       people: b.people,
@@ -960,8 +996,11 @@
       date: b.today,
       expanded: b.today,
       month: b.today.slice(0, 7),
-      instructions: b.instructions
+      instructions: b.instructions,
+      rules: b.rules
     });
+    if (b.calendar) cacheMonth(b.calendar.employee, b.calendar.month, b.calendar.data);
+    setYearReminder(b.yearReminder);
     $('#account-name').textContent = b.actor.name;
     $('#account-full-name').textContent = b.actor.name;
     $('#account-email').textContent = b.actor.email;
@@ -1010,6 +1049,7 @@
       send: (a) => api('saveDay', a),
       changed: stateStatus,
       accepted: (i, e, traces) => {
+        for (const k of cachedMonths.keys()) if (k.startsWith(i.employee + '~')) cachedMonths.delete(k);
         remember(i.employee, e);
         if (
           S.page === 'sheet' &&
@@ -1033,6 +1073,7 @@
                 (isClock(k) ? clockDrafts.get(clockKey(i.date, k)) : undefined) ??
                 fieldText(k, v[k]) ??
                 '';
+              if (k === 'leave') el.dataset.leaveTone = leaveTone(v[k]);
             }
         }
       }
@@ -1061,6 +1102,8 @@
     const start = (params) => {
       const id = params.employee,
         d = params.date;
+      if (['team', 'instructions'].includes(params.view) || (params.view === 'admin' && hr()))
+        return show(params.view);
       if (params.view === 'dashboard') {
         if (/^\d{4}-\d\d-\d\d$/.test(d || '')) S.balanceDate = d;
         return show('dashboard');
@@ -1074,10 +1117,9 @@
       }
       return show('sheet');
     };
-    if (window.google?.script?.url)
-      google.script.url.getLocation((l) => start(l.parameter || {}).catch(onError));
-    else await start(Object.fromEntries(new URLSearchParams(location.search)));
+    await start(params);
   }
+  __TEAM_CODE__;
   __DASHBOARD_CODE__;
   __ADMIN_CODE__;
   document.addEventListener('click', (event) => {

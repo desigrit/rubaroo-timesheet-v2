@@ -34,12 +34,18 @@ function equalObjects_(a, b) {
   }
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
-function peoplePublic_(p) {
+function peoplePublic_(p, domain) {
+  const workContact = (address) => fieldEmail_(address) && email_(address).split('@')[1] === domain;
   return {
     id: p.id,
     name: p.name,
     hasTimesheet: p.hasTimesheet !== false,
     position: p.position || '',
+    workEmail: workContact(p.email || '') ? p.email : '',
+    joined: p.joined || '',
+    birthday: (p.birthday || '').slice(-5),
+    anniversary: (p.anniversary || '').slice(-5),
+    supervisorEmail: (p.supervisor || '').split(',').map(email_).filter(workContact).join(', '),
     supervisor: p.supervisorName || '',
     mentor: p.mentor || '',
     active: p.active
@@ -127,12 +133,43 @@ function bookWrites_(ctx, person, settings, archive, previous, request, date, no
   }
   return writes;
 }
+function yearReminder_(settings, today) {
+  const fy = fiscal_(today),
+    month = today.slice(5, 7);
+  const target = month === '03' ? fy + 1 : fy;
+  if (month !== '03' && month !== '04') return null;
+  if (settings.financialYears?.[target]?.state === 'confirmed') return null;
+  return { year: target, opened: month === '04' };
+}
+function ensureFinancialYear_(ctx, original) {
+  const year = fiscal_(ctx.today());
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const record = original || ctx.db.get('config/policy');
+    if (!record) problem_('setup', 'Set up the leave policy first.');
+    if (record.value.financialYears?.[year]) return record.value;
+    const value = {
+      ...record.value,
+      financialYears: {
+        ...record.value.financialYears,
+        [year]: { state: 'automatic', createdAt: ctx.now(), createdBy: 'system' }
+      }
+    };
+    try {
+      ctx.db.commit([put_('config/policy', value, record)]);
+      return value;
+    } catch (error) {
+      if (error.code !== 'busy' || attempt === 2) throw error;
+      original = null;
+    }
+  }
+}
 function appService_(ctx) {
   const db = ctx.db,
     today = ctx.today();
-  function access_() {
+  function access_(roster) {
     const email = email_(ctx.email);
-    const roster = db.get('config/roster');
+    if (!roster && email && email === ctx.owner)
+      problem_('uninitialised', 'A maintainer must finish setup.');
     const actor = roster && roster.value.people.find((p) => p.email === email && p.active);
     if (!fieldEmail_(email) || email.split('@')[1] !== ctx.domain || !actor)
       problem_('forbidden', 'Sign in with an active Rubaroo Workspace account.');
@@ -185,12 +222,20 @@ function appService_(ctx) {
   function monthTraces_(book, month) {
     return Object.fromEntries(Object.entries(book?.traces || {}).filter(([id]) => id.startsWith(month)));
   }
-  function month_(a, actor, people) {
+  function years_(person, settings, bookedYears) {
+    return [
+      ...new Set([
+        fiscal_(today),
+        ...(person.years || []),
+        ...Object.keys(settings.financialYears || {}).map(Number),
+        ...(bookedYears || db.prefix('books', person.id + '~', ['fy']).map((r) => r.value.fy))
+      ])
+    ].sort((x, y) => y - x);
+  }
+  function month_(a, actor, people, settings) {
     const person = listPerson_(people, a.employee, actor),
-      first = isoDate_(String(a.month) + '-01'),
-      settings = settings_().value;
-    const entries = db.prefix('entries', person.id + '~' + first.slice(0, 7)).map(dayResult_);
-    const book = db.get('books/' + person.id + '~' + fiscal_(first));
+      first = isoDate_(String(a.month) + '-01');
+    const { entries, book, years } = db.calendarMonth(person.id, a.month, fiscal_(first));
     const traces = monthTraces_(book?.value, a.month),
       overrides = {};
     if (book) {
@@ -211,7 +256,8 @@ function appService_(ctx) {
         if (when.startsWith(a.month)) labels[when] = [labels[when], title].filter(Boolean).join(' · ');
       }
     return {
-      entries,
+      entries: entries.map(dayResult_),
+      years: years_(person, settings, years),
       traces,
       overrides,
       labels,
@@ -576,26 +622,95 @@ function appService_(ctx) {
     ]);
     return { ok: true };
   }
+  function saveFinancialYear_(a, actor, original) {
+    reqHR_(actor);
+    const year = integer_(a.year, fiscal_(today), fiscal_(today) + 1, 'financial year');
+    const request = key_(a.request),
+      target = 'fy-' + year;
+    if (!Array.isArray(a.holidays) || a.holidays.length > 366)
+      problem_('invalid', 'Check the holiday list.');
+    const dates = {};
+    for (const item of a.holidays) {
+      const date = isoDate_(item.date),
+        name = cleanText_(item.name, 100, 'Holiday').trim();
+      if (fiscal_(date) !== year) problem_('invalid', 'Choose a date within this financial year.');
+      if (!name || Object.hasOwn(dates, date))
+        problem_('invalid', 'Give each holiday a name and a unique date.');
+      dates[date] = name;
+    }
+    const sig = ctx.hash(JSON.stringify([year, dates, a.base]));
+    if (receipt_(actor, request, target, sig)) return { ok: true };
+    if (a.base !== (original.value.revision || 0))
+      problem_('conflict', 'Settings changed. Reopen HR before applying your calendar.');
+    const p = cloned_(original.value);
+    const before = Object.fromEntries(Object.entries(p.holidays).filter(([d]) => fiscal_(d) === year));
+    for (const d of Object.keys(before)) delete p.holidays[d];
+    Object.assign(p.holidays, dates);
+    p.financialYears ||= {};
+    p.financialYears[year] = {
+      ...(p.financialYears[year] || { createdAt: ctx.now(), createdBy: actor.id }),
+      state: 'confirmed',
+      confirmedAt: ctx.now(),
+      confirmedBy: actor.id
+    };
+    p.revision = (p.revision || 0) + 1;
+    db.commit([
+      put_('config/policy', p, original),
+      audit_(actor, request, target, sig, {
+        kind: 'financial year',
+        date: today,
+        reason: 'Updated FY ' + year + ' holidays',
+        before,
+        after: dates
+      })
+    ]);
+    return { ok: true };
+  }
   return function call(method, a) {
     a = a || {};
-    const { actor, roster, people } = access_(),
-      s = settings_().value;
+    const initial = db.many(['config/roster', 'config/policy']);
+    const { actor, roster, people } = access_(initial['config/roster']);
+    const org = initial['config/policy'];
+    if (!org) problem_('setup', 'A maintainer must finish setup.');
+    let s = org.value;
     if (a.expectedActor && a.expectedActor !== actor.id)
       problem_(
         'forbidden',
         'Your Google account changed. Reopen the timesheet to continue with this account.'
       );
-    if (method === 'bootstrap')
+    if (method === 'bootstrap') {
+      s = ensureFinancialYear_(ctx, org);
+      const target =
+        people.find(
+          (p) => p.id === a.employee && p.hasTimesheet !== false && (p.active || hr_(actor))
+        ) || actor;
+      const withCalendar =
+        a.calendar &&
+        !['dashboard', 'instructions', 'team', 'admin'].includes(a.view) &&
+        target.hasTimesheet !== false;
+      const month = (withCalendar && a.date ? isoDate_(a.date) : today).slice(0, 7);
       return {
         actor: { ...peoplePublic_(actor), role: actor.role, email: actor.email },
         today,
         people: people
           .filter((p) => p.hasTimesheet !== false && (p.active || hr_(actor)))
-          .map(peoplePublic_),
+          .map((p) => peoplePublic_(p, ctx.domain)),
         instructions: s.instructions,
+        rules: policyFor_(s, today),
+        yearReminder: hr_(actor) ? yearReminder_(s, today) : null,
+        ...(withCalendar
+          ? {
+              calendar: {
+                employee: target.id,
+                month,
+                data: month_({ employee: target.id, month }, actor, people, s)
+              }
+            }
+          : {}),
         domain: ctx.domain
       };
-    if (method === 'month') return month_(a, actor, people);
+    }
+    if (method === 'month') return month_(a, actor, people, s);
     if (method === 'saveDay') return saveDay_(a, actor, people);
     if (method === 'dashboard') {
       const asOf = isoDate_(a.date || today);
@@ -608,13 +723,7 @@ function appService_(ctx) {
     }
     if (method === 'years') {
       const p = listPerson_(people, a.employee, actor);
-      return [
-        ...new Set([
-          fiscal_(today),
-          ...db.prefix('books', p.id + '~').map((x) => x.value.fy),
-          ...(p.years || [])
-        ])
-      ].sort((x, y) => y - x);
+      return years_(p, s);
     }
     if (method === 'finance') return finance_(a, actor, people);
     if (method === 'ledger') {
@@ -627,6 +736,7 @@ function appService_(ctx) {
       return {
         people,
         settings: s,
+        yearReminder: yearReminder_(s, today),
         mail: db.recent('mail', 'created', 80).map((x) => ({
           id: x.path.split('/')[1],
           kind: x.value.kind,
@@ -649,6 +759,7 @@ function appService_(ctx) {
       reqHR_(actor);
       return sourceArchivePage_(db, a);
     }
+    if (method === 'financialYear') return saveFinancialYear_(a, actor, org);
     if (method === 'policy') return savePolicy_(a, actor);
     if (method === 'history') {
       reqHR_(actor);

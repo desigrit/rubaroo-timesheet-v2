@@ -26,8 +26,9 @@ function firestore_(project) {
     problem_('setup', 'Configure the Rubaroo Google Cloud project.');
   const root = 'projects/' + project + '/databases/(default)/documents',
     api = 'https://firestore.googleapis.com/v1/' + root;
-  function send(method, suffix, body, allowMissing) {
+  function request(method, suffix, body) {
     const op = {
+      url: api + suffix,
       method,
       headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
       muteHttpExceptions: true
@@ -36,8 +37,10 @@ function firestore_(project) {
       op.contentType = 'application/json';
       op.payload = JSON.stringify(body);
     }
-    const response = UrlFetchApp.fetch(api + suffix, op),
-      code = response.getResponseCode(),
+    return op;
+  }
+  function unpack(response, method, allowMissing) {
+    const code = response.getResponseCode(),
       raw = response.getContentText();
     if (code === 404 && allowMissing) return null;
     if (code < 200 || code >= 300) {
@@ -62,6 +65,10 @@ function firestore_(project) {
     }
     return JSON.parse(raw || '{}');
   }
+  function send(method, suffix, body, allowMissing) {
+    const { url, ...options } = request(method, suffix, body);
+    return unpack(UrlFetchApp.fetch(url, options), method, allowMissing);
+  }
   function row(d) {
     return {
       path: d.name.slice(root.length + 1),
@@ -76,6 +83,16 @@ function firestore_(project) {
     })
       .filter((item) => item.document)
       .map((item) => row(item.document));
+  }
+  function prefixQuery(col, prefix, fields) {
+    const field = { fieldPath: '__name__' },
+      first = root + '/' + col + '/' + prefix;
+    return {
+      ...(fields ? { select: { fields: fields.map((fieldPath) => ({ fieldPath })) } } : {}),
+      orderBy: [{ field, direction: 'ASCENDING' }],
+      startAt: { values: [{ referenceValue: first }], before: true },
+      endAt: { values: [{ referenceValue: first + '\uf8ff' }], before: false }
+    };
   }
   return {
     get(path) {
@@ -93,15 +110,27 @@ function firestore_(project) {
           })
       );
     },
-    prefix(col, prefix) {
-      const field = { fieldPath: '__name__' },
-        first = root + '/' + col + '/' + prefix,
-        last = first + '\uf8ff';
-      return query(col, {
-        orderBy: [{ field, direction: 'ASCENDING' }],
-        startAt: { values: [{ referenceValue: first }], before: true },
-        endAt: { values: [{ referenceValue: last }], before: false }
-      });
+    prefix(col, prefix, fields) {
+      return query(col, prefixQuery(col, prefix, fields));
+    },
+    calendarMonth(id, month, fy) {
+      const readPrefix = (col, prefix, fields) =>
+        request('post', ':runQuery', {
+          structuredQuery: { from: [{ collectionId: col }], ...prefixQuery(col, prefix, fields) }
+        });
+      const requests = [
+        readPrefix('entries', id + '~' + month),
+        request('get', '/books/' + encodeURIComponent(id + '~' + fy)),
+        readPrefix('books', id + '~', ['fy'])
+      ];
+      const [entries, book, years] = UrlFetchApp.fetchAll(requests).map((res, i) =>
+        unpack(res, requests[i].method, i === 1)
+      );
+      return {
+        entries: entries.filter((x) => x.document).map((x) => row(x.document)),
+        book: book ? row(book) : null,
+        years: years.filter((x) => x.document).map((x) => row(x.document).value.fy)
+      };
     },
     where(col, field, value, limit) {
       return query(col, {

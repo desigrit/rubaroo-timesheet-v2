@@ -224,11 +224,15 @@ function projectLedger_(books, asOf) {
     } else if (Object.hasOwn(adjusted, a.bank) && fiscal_(date) === year) adjusted[a.bank] += a.units;
   }
   const available = credits.filter((c) => c.left && c.expires >= asOf),
+    expired = credits
+      .filter((c) => c.left && c.expires < asOf)
+      .map((c) => ({ ...c, expiredOn: addDays_(c.expires, 1) })),
     outstanding = debts.filter((d) => d.left);
   const sum = (list) => list.reduce((n, item) => n + item.left, 0);
   return {
     traces,
     available,
+    expired,
     outstanding,
     comp: (sum(available) - sum(outstanding)) / 2,
     paid,
@@ -255,6 +259,9 @@ function balance_(person, settings, books, asOf) {
     (a) => a.bank === 'comp' && a.date <= asOf
   );
   detail.comp = {
+    expiredCredits: ledger.expired
+      .filter((c) => fiscal_(c.expiredOn) === fiscal_(asOf))
+      .map((c) => ({ date: c.date, expiredOn: c.expiredOn, days: c.left / 2 })),
     earned: thisYear.reduce((n, e) => n + e.earn / 2, 0),
     used: thisYear.reduce(
       (n, e) => n + (e.leave?.startsWith('comp:') ? Number(e.leave.split(':')[1]) / 2 : 0),
@@ -263,5 +270,6 @@ function balance_(person, settings, books, asOf) {
     adjusted: adjustments.reduce((n, a) => n + a.units / 2, 0),
     shortfall: ledger.outstanding.reduce((n, d) => n + d.left / 2, 0)
   };
+  detail.comp.expired = detail.comp.expiredCredits.reduce((n, c) => n + c.days, 0);
   return { casual: net('casual'), care: net('care'), comp: ledger.comp, asOf, detail };
 }

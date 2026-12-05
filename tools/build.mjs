@@ -28,11 +28,13 @@ await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
   admin = await read('src/AdminClient.js'),
   dashboard = await read('src/DashboardClient.js'),
+  team = await read('src/TeamClient.js'),
   client =
     (await read('src/LocalTime.js')) +
     '\n' +
     (await read('src/Client.js'))
       .replace('__ADMIN_CODE__', () => admin)
+      .replace('__TEAM_CODE__', () => team)
       .replace('__DASHBOARD_CODE__', () => dashboard);
 await write('Autosave.html', '<script>\n' + autosave + '\n</script>');
 await write('Client.html', '<script>\n' + client + '\n</script>');

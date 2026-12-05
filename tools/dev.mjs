@@ -5,6 +5,17 @@ import { harness } from './harness.mjs';
 const date = process.env.DEMO_TODAY || '2026-12-04';
 const { call } = harness(date),
   accounts = new Set(['staff-one', 'staff-two', 'hr-team', 'owner']);
+if (date === '2027-03-01') {
+  call('policy', {
+    request: randomUUID(),
+    base: 0,
+    reason: 'Calendar for team planning',
+    holidays: {
+      '2027-04-14': 'Ambedkar Jayanti',
+      '2027-05-01': 'Maharashtra Day'
+    }
+  });
+}
 for (const [d, fields] of [
   [
     '2026-12-01',

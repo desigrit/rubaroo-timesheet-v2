@@ -727,8 +727,15 @@
   const dialog = $('#dialog');
   let dialogOpener;
   const downloadUrls = new Map();
+  function bytesBase64(bytes) {
+    let result = '';
+    for (let i = 0; i < bytes.length; i += 24576)
+      result += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
+    return result;
+  }
   function downloadBytes(name, bytes, type, slot, label) {
-    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const blobUrl = bytes.length > 1024 * 1024 ? URL.createObjectURL(new Blob([bytes], { type })) : '';
+    const url = blobUrl || 'data:' + type + ';base64,' + bytesBase64(bytes);
     const link = document.createElement('a');
     link.href = url;
     link.download = name;
@@ -737,13 +744,14 @@
     if (slot) {
       const old = downloadUrls.get(type);
       if (old) URL.revokeObjectURL(old);
-      downloadUrls.set(type, url);
+      if (blobUrl) downloadUrls.set(type, blobUrl);
+      else downloadUrls.delete(type);
       slot.replaceChildren(document.createTextNode('File ready. '), link);
     } else document.body.appendChild(link);
     link.click();
     if (!slot) {
       link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     }
   }
   async function downloadTimesheet(button) {

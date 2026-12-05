@@ -30,12 +30,6 @@ async function renderBackupList(opener, more = false) {
     (page.cursor ? '<button type="button" data-admin="backup-more">Show more backups</button>' : '') +
     '<p id="backup-progress" role="status"></p>';
 }
-function encodePart(bytes) {
-  let result = '';
-  for (let i = 0; i < bytes.length; i += 24576)
-    result += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-  return result;
-}
 async function downloadBackup(folder) {
   if (backupTransfer) return;
   backupTransfer = true;
@@ -122,7 +116,7 @@ async function stageRestore(file) {
       for (let i = job.next; i < job.parts && batch.length < 8 && size < 600000; i++) {
         const bytes = files[prefix + m.parts[i].name];
         size += bytes.length;
-        batch.push(encodePart(bytes));
+        batch.push(bytesBase64(bytes));
       }
       job = await api('restoreUpload', { id: job.id, offset: job.next, files: batch });
     }

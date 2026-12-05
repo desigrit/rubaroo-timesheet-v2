@@ -6,22 +6,29 @@ test('staff download a colleague’s selected financial year as an Excel workboo
   page
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?as=staff-two&employee=staff-one&date=2026-12-01');
-  await expect(page.getByText('View only', { exact: true })).toBeVisible();
+  await page.route('**/test-embed', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{margin:0}iframe{width:100%;height:100vh;border:0}</style><iframe title="Timesheet" sandbox="allow-downloads allow-scripts allow-same-origin allow-forms" src="http://127.0.0.1:4173/?as=staff-two&amp;employee=staff-one&amp;date=2026-12-01"></iframe>'
+    })
+  );
+  await page.goto('http://127.0.0.1:4174/test-embed');
+  const app = page.frameLocator('iframe[title="Timesheet"]');
+  await expect(app.getByText('View only', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download Excel' }).click();
+  await app.getByRole('button', { name: 'Download Excel' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('Workshop Coordinator - Timesheet FY 2026-27.xlsx');
   const target = info.outputPath('staff-workbook.xlsx');
   await mkdir(info.outputDir, { recursive: true });
   await file.saveAs(target);
   const repeat = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download the Excel file' }).click();
+  await app.getByRole('link', { name: 'Download the Excel file' }).click();
   expect((await repeat).suggestedFilename()).toBe(file.suggestedFilename());
   const sheet = strFromU8(unzipSync(new Uint8Array(await readFile(target)))['xl/worksheets/sheet1.xml']);
   expect(sheet).toContain('Planned the December programme.');
   expect(sheet).toContain('1 April 2026 to 31 March 2027');
-  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 390);
+  await expect(app.locator('body')).toHaveJSProperty('scrollWidth', 390);
 });
 
 test('HR downloads a backup, uploads it, reviews verification, and explicitly restores the live test app', async ({

@@ -1,5 +1,6 @@
 'use strict';
 (() => {
+  __ICON_CODE__;
   const $ = (s, root = document) => root.querySelector(s),
     all = (s, root = document) => [...root.querySelectorAll(s)];
   const esc = (s) =>
@@ -45,7 +46,7 @@
   let queue, flashTimer, tabId, clockDraftKey;
   const cachedMonths = new Map();
   const fetchingMonths = new Map();
-  const narrowCalendar = matchMedia('(max-width:700px)');
+  const narrowCalendar = matchMedia('(max-width:760px)');
   narrowCalendar.addEventListener('change', () => {
     if (S.page === 'sheet' && S.monthData) renderSheet(true);
   });
@@ -186,14 +187,17 @@
     const n = mins(v.checkOut) - mins(v.checkIn);
     return n > 0 ? pad(Math.floor(n / 60)) + ':' + pad(n % 60) : '';
   }
-  function button(action, label, cls = '') {
+  function button(action, label, cls = '', icon = '') {
     return (
       '<button type="button" data-action="' +
       action +
       '" class="' +
       cls +
       '">' +
+      (icon ? uiIcon(icon) : '') +
+      '<span class="action-label">' +
       esc(label) +
+      '</span>' +
       '</button>'
     );
   }
@@ -409,19 +413,38 @@
       '<div class="bar calendar-toolbar"><div class="month-tools"><h2>' +
       esc(monthName(S.month + '-01')) +
       '</h2>' +
-      '<div class="month-paging"><button type="button" data-action="prev">Previous month</button>' +
-      '<button type="button" data-action="next">Next month</button></div>' +
+      '<div class="month-paging" role="group" aria-label="Change month">' +
+      button('prev', 'Previous month', 'quiet', 'prev') +
+      button('next', 'Next month', 'quiet', 'next') +
+      '</div>' +
       datePicker('jump', S.date, 'Go to date') +
-      button('today', 'Today') +
+      button('today', 'Today', 'quiet', 'today') +
       '</div><div class="seg" role="group" aria-label="Calendar view"><button data-action="grid" aria-pressed="' +
       (S.view === 'grid') +
-      '">Calendar</button><button data-action="day" aria-pressed="' +
+      '">' +
+      uiIcon('sheet') +
+      'Calendar</button><button data-action="day" aria-pressed="' +
       (S.view === 'day') +
-      '">Day editor</button></div></div>'
+      '">' +
+      uiIcon('day') +
+      'Day editor</button></div></div>'
     );
   }
-  function dateInfo(d) {
-    return short(d) + (d === S.today ? ' · Today' : '');
+  function creditChip(d) {
+    const units = S.monthData.traces[d]?.earned ?? S.entries.get(ident(S.employee, d))?.earn ?? 0;
+    if (!units) return '';
+    const text = units === 1 ? 'Half a day of comp-off earned' : units / 2 + ' day of comp-off earned';
+    return `<span class="earned-chip" title="${esc(text)}"><span aria-hidden="true">+${units === 1 ? '½' : units / 2} comp-off</span><span class="sr-only">${esc(text)}</span></span>`;
+  }
+  function mobileSummary(d, v) {
+    return [duration(v), S.monthData.labels[d]].filter(Boolean).join(' · ');
+  }
+  function mobileDay(d) {
+    const v = fields(d),
+      isToday = d === S.today,
+      expanded = d === S.expanded,
+      summary = mobileSummary(d, v);
+    return `<button type="button" class="mobile-row" data-expand="${d}" aria-expanded="${expanded}"${isToday ? ' aria-current="date"' : ''}><time class="row-date" datetime="${d}"><strong>${short(d)}</strong><span>${isToday ? 'Today · ' : ''}${weekday(d)}</span></time><span class="day-meta"><span data-row-leave="${d}">${leaveChip(d, v.leave)}</span><span data-row-credit="${d}">${creditChip(d)}</span><span class="row-summary" data-summary="${d}" title="${esc(summary)}">${esc(summary)}</span></span></button>${expanded ? '<div class="mobile-form">' + dayForm(d) + '</div>' : ''}`;
   }
   function positionDate(row, desiredTop) {
     const list = row?.closest('.mobile-list, .dates, .scroll');
@@ -474,7 +497,7 @@
         )
         .join('') +
       '</select></label>' +
-      button('export-excel', 'Download Excel') +
+      button('export-excel', 'Download Excel', 'export-action', 'export') +
       '</div></div><p id="excel-ready" class="file-ready" role="status"></p>';
     const reason =
       other() && hr()
@@ -597,32 +620,7 @@
     }
     const mobile = !narrowCalendar.matches
       ? ''
-      : '<div class="mobile-list surface">' +
-        days
-          .map(
-            (d) =>
-              '<button class="mobile-row" data-expand="' +
-              d +
-              '" aria-expanded="' +
-              (S.expanded === d) +
-              '"><span><strong>' +
-              esc(dateInfo(d)) +
-              '</strong> · ' +
-              weekday(d) +
-              '</span><span class="sub"><span data-row-leave="' +
-              d +
-              '">' +
-              leaveChip(d, fields(d).leave) +
-              '</span> <span data-summary="' +
-              d +
-              '">' +
-              esc(duration(fields(d)) || S.monthData.labels[d] || '') +
-              '</span> ' +
-              '<span class="row-chevron" aria-hidden="true"></span></span></button>' +
-              (S.expanded === d ? '<div class="mobile-form">' + dayForm(d) + '</div>' : '')
-          )
-          .join('') +
-        '</div>';
+      : '<div class="mobile-list surface">' + days.map(mobileDay).join('') + '</div>';
     $('#main').innerHTML = head + monthToolbar() + reason + desktop + mobile;
     if (focus) $(focus)?.focus({ preventScroll: true });
     for (const [selector, offset] of positions) {
@@ -631,7 +629,7 @@
     }
     if (scroll)
       requestAnimationFrame(() => {
-        const el = matchMedia('(max-width:700px)').matches
+        const el = narrowCalendar.matches
           ? $('[data-expand="' + S.date + '"]')
           : S.view === 'day'
             ? $('[data-select="' + S.date + '"]')
@@ -759,7 +757,8 @@
     const employee = S.employee,
       year = fiscal(S.date);
     button.disabled = true;
-    button.textContent = 'Preparing Excel…';
+    const label = button.querySelector('.action-label');
+    label.textContent = 'Preparing Excel…';
     try {
       const pending = () => queue.items.some((i) => i.employee === employee && fiscal(i.date) === year);
       if (pending()) {
@@ -789,11 +788,12 @@
       );
     } finally {
       button.disabled = false;
-      button.textContent = 'Download Excel';
+      label.textContent = 'Download Excel';
     }
   }
-  function modal(title, html, opener = document.activeElement) {
+  function modal(title, html, opener = document.activeElement, kind = '') {
     if (!dialog.open) dialogOpener = opener;
+    dialog.dataset.kind = kind;
     $('#dialog-title').textContent = title;
     $('#dialog-body').innerHTML = html;
     if (!dialog.open) dialog.showModal();
@@ -804,6 +804,36 @@
     if (dialogOpener?.isConnected) dialogOpener.focus({ preventScroll: true });
     dialogOpener = null;
   });
+  dialog.addEventListener('click', (event) => {
+    if (dialog.dataset.kind !== 'appearance' || event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    )
+      dialog.close();
+  });
+  function appearanceDialog(opener) {
+    const choice = (field, value, caption, sample) =>
+      `<label class="appearance-choice"><input type="radio" name="appearance-${field}" data-appearance="${field}" value="${value}"><span>${sample}<span>${caption}</span>${field === 'palette' ? uiIcon('check') : ''}</span></label>`;
+    const modes = appearance_.modes
+      .map((v) => choice('mode', v, { system: 'System', light: 'Light', dark: 'Dark' }[v], uiIcon(v)))
+      .join('');
+    const palettes = Object.entries(appearance_.palettes)
+      .map(([v, name]) =>
+        choice('palette', v, name, `<i class="swatches" data-swatch="${v}" aria-hidden="true"></i>`)
+      )
+      .join('');
+    modal(
+      'Appearance',
+      `<fieldset class="choose-mode"><legend>Display mode</legend><div>${modes}</div></fieldset><fieldset class="choose-palette"><legend>Colour theme</legend><div>${palettes}</div></fieldset><p class="sub" id="appearance-note"></p>`,
+      opener,
+      'appearance'
+    );
+    appearance_.apply();
+  }
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
       event.preventDefault();
@@ -927,6 +957,8 @@
   function onClick(e) {
     const el = e.target.closest('button,a');
     if (!el) return;
+    if (el.id === 'appearance-trigger') return appearanceDialog(el);
+    if (el.dataset.guideJump) return document.getElementById(el.dataset.guideJump)?.focus();
     if (el.id === 'brand') {
       e.preventDefault();
       if (!S.actor) return;
@@ -1074,9 +1106,11 @@
     const v = fields(d);
     for (const o of all('[data-total="' + d + '"]')) o.textContent = duration(v) || '–';
     if (isClock(k)) {
-      for (const summary of all('[data-summary="' + d + '"]'))
-        summary.textContent =
-          duration(v) || S.monthData.labels[d] || (summary.matches('small') ? 'No completed hours' : '');
+      for (const summary of all('[data-summary="' + d + '"]')) {
+        if (summary.classList.contains('row-summary'))
+          summary.textContent = summary.title = mobileSummary(d, v);
+        else summary.textContent = duration(v) || S.monthData.labels[d] || 'No completed hours';
+      }
     }
     for (const o of all('[data-used="' + d + '"]'))
       o.textContent = v.leave.startsWith('comp:') ? String(Number(v.leave.slice(-1)) / 2) : '0';
@@ -1089,6 +1123,7 @@
     if (e.target.dataset.field) paintSelection(e.target.dataset.date);
   });
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'guide-clock') return tryGuideTime(e.target);
     if (e.target.matches('.hr-date input'))
       e.target.nextElementSibling.textContent = e.target.value
         ? longDate(e.target.value)
@@ -1098,6 +1133,7 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     let task;
+    if (t.dataset.appearance) return appearance_.set(t.dataset.appearance, t.value);
     if (t.dataset.field) return handleField(t, true);
     if (t.id === 'fy') {
       task = goDate(Number(t.value) === fiscal(S.today) ? S.today : t.value + '-04-01');
@@ -1171,6 +1207,11 @@
       rules: b.rules
     });
     if (b.calendar) cacheMonth(b.calendar.employee, b.calendar.month, b.calendar.data);
+    appearance_.connect(b.actor.email);
+    $('#appearance-trigger').innerHTML = uiIcon('settings');
+    $('#appearance-trigger').hidden = false;
+    for (const tab of all('#tabs [data-page]'))
+      tab.insertAdjacentHTML('afterbegin', uiIcon(tab.dataset.page));
     setYearReminder(b.yearReminder);
     $('#account-name').textContent = b.actor.name;
     $('#account-full-name').textContent = b.actor.name;
@@ -1239,6 +1280,11 @@
             for (const x of all('[data-trace]')) x.innerHTML = traceNotes(x.dataset.trace);
           }
           const v = fields(i.date);
+          for (const x of all('[data-row-credit]')) x.innerHTML = creditChip(x.dataset.rowCredit);
+          const chip = $('[data-row-leave="' + i.date + '"]');
+          if (chip) chip.innerHTML = leaveChip(i.date, v.leave);
+          const summary = $('.row-summary[data-summary="' + i.date + '"]');
+          if (summary) summary.textContent = summary.title = mobileSummary(i.date, v);
           for (const el of all('[data-date="' + i.date + '"][data-field]'))
             if (el !== document.activeElement) {
               const k = el.dataset.field;

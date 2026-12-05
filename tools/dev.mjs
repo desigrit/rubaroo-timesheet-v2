@@ -65,7 +65,14 @@ const server = createServer(async (req, res) => {
       if (role && accounts.has(role))
         res.setHeader('Set-Cookie', 'local_account=' + role + '; HttpOnly; SameSite=Strict; Path=/');
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(html);
+      const cookie = req.headers.cookie?.match(/(?:^|;\s*)local_account=([\w-]+)/)?.[1] || 'staff-one';
+      const viewer = accounts.has(role) ? role : cookie;
+      res.end(
+        html.replace(
+          '__RUBAROO_VIEWER__',
+          encodeURIComponent((accounts.has(viewer) ? viewer : 'unknown') + '@example.org')
+        )
+      );
       return;
     }
     if (req.method !== 'POST' || url.pathname !== '/api') {

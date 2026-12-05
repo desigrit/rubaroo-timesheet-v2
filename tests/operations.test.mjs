@@ -10,7 +10,22 @@ test('India time observes the local date boundary and preserves noon, midnight a
   assert.equal(lib.readClock_('12:05 a.m.'), '00:05');
   assert.equal(lib.readClock_('12 pm'), '12:00');
   assert.equal(lib.readClock_('9:05 PM'), '21:05');
-  assert.equal(lib.readClock_('9:05'), null);
+  assert.equal(lib.readClock_('9:05'), '09:05');
+  for (const value of [
+    '1930',
+    '19:30',
+    '7.30 PM',
+    '7 30p',
+    '0730 p.m.',
+    '７：３０ｐｍ',
+    '19h30',
+    '193O'
+  ])
+    assert.equal(lib.readClock_(value), '19:30', value);
+  for (const value of ['25:30', '1360', '9:', '19:30 pm', 'nothing', '19:3', '00 pm'])
+    assert.equal(lib.readClock_(value), null, value);
+  assert.equal(lib.readClock_('midnight'), '00:00');
+  assert.equal(lib.readClock_('noon'), '12:00');
   assert.equal(lib.readClock_('13:00 pm'), null);
   assert.equal(lib.legacyClock_('5:15 pm'), '17:15');
   assert.equal(lib.legacyClock_('17:15'), '17:15');

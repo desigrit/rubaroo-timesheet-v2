@@ -37,6 +37,8 @@ test('production REST adapter atomically persists records, rejects stale writes 
   };
   const h = harness(),
     db = lib.firestore_(project);
+  lib.UrlFetchApp.fetchAll = (requests) =>
+    requests.map(({ url, ...op }) => lib.UrlFetchApp.fetch(url, op));
   const ctx = { ...h.ctx, db },
     call = lib.appService_(ctx);
   lib.bootstrapStore_(ctx);

@@ -158,7 +158,7 @@ test('closing an edit conflict or a delivery review with X or Escape leaves its 
   expect(saves).toBe(1);
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
-  await page.getByText('Email delivery', { exact: true }).click();
+  await page.getByRole('button', { name: 'Email delivery', exact: true }).click();
   const delivery = page.getByRole('button', { name: 'Review delivery' });
   await delivery.click();
   const confirmation = page.getByRole('dialog', { name: 'Check sent mail' });
@@ -183,8 +183,8 @@ test('team and HR stay within the phone viewport and monthly leave details stay 
   await expect(page.getByText('View only', { exact: true })).toHaveCount(0);
   await expect(page.locator('.mobile-form [data-field="activities"]')).toBeEditable();
   await page.getByRole('button', { name: 'HR', exact: true }).click();
-  await expect(page.getByText('Staff and access')).toBeVisible();
-  await page.getByText('Correction history', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Staff and access' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'HR section', exact: true }).selectOption('history');
   await page.getByRole('button', { name: 'Show recent changes' }).click();
   await expect(page.getByRole('region', { name: 'Correction history records' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

@@ -35,7 +35,10 @@ function doGet(e) {
   const configured = PropertiesService.getScriptProperties().getProperty('APP_URL');
   const target = accountReturn_(configured || ScriptApp.getService().getUrl(), e?.parameter);
   view.setContent(
-    view.getContent().replaceAll('__RUBAROO_ACCOUNT_RETURN__', encodeURIComponent(target))
+    view
+      .getContent()
+      .replaceAll('__RUBAROO_ACCOUNT_RETURN__', encodeURIComponent(target))
+      .replace('__RUBAROO_ROUTE__', target.split('?')[1] || '')
   );
   return view
     .setTitle('Rubaroo Timesheet')
@@ -50,7 +53,8 @@ function accountReturn_(deployment, params = {}) {
   )
     throw Error('Configure the Workspace web app URL in APP_URL.');
   const q = [];
-  if (params.view === 'dashboard') q.push('view=dashboard');
+  if (['dashboard', 'instructions', 'team', 'admin'].includes(params.view))
+    q.push('view=' + params.view);
   if (/^[\w-]{1,150}$/.test(params.employee || ''))
     q.push('employee=' + encodeURIComponent(params.employee));
   if (/^\d{4}-\d\d-\d\d$/.test(params.date || '')) q.push('date=' + encodeURIComponent(params.date));
@@ -63,11 +67,14 @@ function rpc(method, params) {
   try {
     if (typeof method !== 'string') problem_('invalid', 'Unknown action.');
     const ctx = runtime_();
-    if (method === 'bootstrap' && email_(ctx.email) === ctx.owner && !ctx.db.get('config/roster'))
-      initialiseTimesheet();
     const call = appService_(ctx);
-    const result = call(method, params);
-    return { ok: true, result };
+    try {
+      return { ok: true, result: call(method, params) };
+    } catch (err) {
+      if (err.code !== 'uninitialised' || method !== 'bootstrap') throw err;
+      initialiseTimesheet();
+      return { ok: true, result: call(method, params) };
+    }
   } catch (e) {
     const code = e.code || 'temporary';
     if (!e.code) console.error(e.name, e.message);

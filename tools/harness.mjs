@@ -50,6 +50,13 @@ export class MemoryStore {
       .filter((r) => r.value[field] === value)
       .slice(0, limit);
   }
+  calendarMonth(id, month, fy) {
+    return {
+      entries: this.prefix('entries', id + '~' + month),
+      book: this.get('books/' + id + '~' + fy),
+      years: this.prefix('books', id + '~').map((r) => r.value.fy)
+    };
+  }
   balanceBooks(employeeIds) {
     return this.prefix('books', '').filter((row) => employeeIds.includes(row.value.employee));
   }

@@ -7,7 +7,11 @@ function jsonHash_(s) {
     .join('');
 }
 function startBackup_() {
-  backupPart_(true);
+  try {
+    ensureFinancialYear_(runtime_());
+  } finally {
+    backupPart_(true);
+  }
 }
 function backUpTimesheet() {
   ownerContext_();

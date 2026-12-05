@@ -13,6 +13,10 @@ function usageLabel(ratio) {
     ? '<abbr title="No days earned in this financial year">N/A</abbr>'
     : percentFormat.format(ratio);
 }
+function expiredCreditList(credits) {
+  if (!credits.length) return '';
+  return `<section class="expired-detail"><h3>Unused credits that expired</h3><ul>${credits.map((c) => `<li><strong>${daysFormat.format(c.days)} ${c.days === 1 ? 'day' : 'days'}</strong> earned ${esc(longDate(c.date))} · expired ${esc(longDate(c.expiredOn))}</li>`).join('')}</ul></section>`;
+}
 function dashboardView(data, asOf) {
   const year = fiscal(asOf);
   const banks = Object.entries(dashboardBanks);
@@ -89,5 +93,8 @@ function dashboardView(data, asOf) {
     })
     .join('');
   const staffSection = `<section class="staff-balances" aria-labelledby="staff-balance-title"><div class="balance-heading"><h2 id="staff-balance-title">Staff balances</h2><span>Days per person</span></div><div class="bank-switch" role="group" aria-label="Leave type">${switches}</div><div class="balance-matrix"><table id="staff-balances" aria-labelledby="staff-balance-title"><thead><tr class="bank-groups"><th scope="col" rowspan="2" class="member-head">Team member</th>${groupHeads}</tr><tr class="metric-heads"><th class="compact-head" scope="col">Team member</th>${metricHeads}</tr></thead><tbody>${rows}</tbody></table></div><p class="balance-note">Available comp-off includes unexpired carry-forward credits. A negative balance shows a shortfall.</p></section>`;
-  return `<div class="leave-dashboard" data-bank="${S.balanceBank}">${heading}${chartSection}${staffSection}</div>`;
+  const expired = people.filter((p) => p.detail.comp.expired > 0);
+  const total = expired.reduce((sum, p) => sum + p.detail.comp.expired, 0);
+  const expiry = `<details class="expiry-summary"><summary>Expired comp-off <span>${daysFormat.format(total)} ${total === 1 ? 'day' : 'days'} unused</span></summary>${expired.length ? expired.map((p) => `<div class="expiry-person"><button class="person-link" data-balance="${esc(p.person.id)}">${esc(p.person.name)}</button><span>${daysFormat.format(p.detail.comp.expired)} ${p.detail.comp.expired === 1 ? 'day' : 'days'}</span></div>`).join('') : '<p>No unused credits expired in this financial year through the selected date.</p>'}</details>`;
+  return `<div class="leave-dashboard" data-bank="${S.balanceBank}">${heading}${chartSection}${staffSection}${expiry}</div>`;
 }

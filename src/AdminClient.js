@@ -1,4 +1,8 @@
+function hrDate(name, value = '', extra = '') {
+  return `<span class="date-picker hr-date"><input type="date" name="${name}" value="${esc(value)}" ${extra}><time aria-hidden="true">${value ? esc(longDate(value)) : 'Choose date'}</time></span>`;
+}
 function af(label, name, value = '', type = 'text', extra = '') {
+  if (type === 'date') return `<label class="field">${esc(label)}${hrDate(name, value, extra)}</label>`;
   return (
     '<label class="field">' +
     esc(label) +
@@ -17,16 +21,13 @@ function adButton(action, text) {
   return '<button class="primary" data-admin="' + action + '" type="button">' + esc(text) + '</button>';
 }
 function optionsPeople(people = S.admin.people) {
-  return people
-    .map(
-      (p) =>
-        '<option value="' +
-        esc(p.id) +
-        '">' +
-        esc(p.name + (p.active ? '' : ' (archived)')) +
-        '</option>'
-    )
-    .join('');
+  const options = (list) =>
+    list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  const inactive = people.filter((p) => !p.active);
+  return (
+    options(people.filter((p) => p.active)) +
+    (inactive.length ? '<optgroup label="Inactive">' + options(inactive) + '</optgroup>' : '')
+  );
 }
 function renderPersonForm(id) {
   const p = S.admin.people.find((p) => p.id === id) || { role: 'staff', active: true, joined: S.today };
@@ -50,96 +51,211 @@ function renderPersonForm(id) {
     selected(true, p.active) +
     '>Active</option><option value="no"' +
     selected(false, p.active) +
-    '>Archived</option></select></label>' +
+    '>Inactive</option></select></label>' +
     '<label><input type="checkbox" name="hasTimesheet" ' +
     (p.hasTimesheet !== false ? 'checked' : '') +
     '> Include in employee timesheets and leave balances</label>' +
     af('Leaving date', 'ended', p.ended, 'date') +
     adButton('person', 'Apply staff change');
 }
+const hrGroups = [
+  [
+    'People',
+    [
+      ['staff', 'Staff and access'],
+      ['finance', 'Balance corrections']
+    ]
+  ],
+  [
+    'Calendar',
+    [
+      ['year', 'Financial year'],
+      ['rules', 'Leave rules']
+    ]
+  ],
+  [
+    'Operations',
+    [
+      ['mail', 'Email delivery'],
+      ['history', 'Correction history'],
+      ['backup', 'Nightly backup'],
+      ['source', 'Original workbook values']
+    ]
+  ]
+];
+const fyLabel = (year) => 'FY ' + year + '–' + String(year + 1).slice(-2);
+function setYearReminder(reminder) {
+  S.yearReminder = reminder;
+  const banner = $('#year-reminder');
+  banner.hidden = !reminder || !hr();
+  if (banner.hidden) {
+    banner.replaceChildren();
+    return;
+  }
+  const { year, opened } = reminder;
+  banner.innerHTML = `<div class="year-notice"><span class="notice-date" aria-hidden="true"><span>APR</span><b>01</b></span><div class="notice-copy"><strong>${opened ? fyLabel(year) + ' is open' : 'Prepare ' + fyLabel(year)}</strong><p>${opened ? 'The calendar opened with your existing leave rules. Review the holidays for this year.' : 'The calendar opens on 1 April with your existing leave rules and any holidays already entered.'}</p></div><button type="button" class="primary" data-action="review-fy">Review financial year</button></div>`;
+}
+function selectHrSection(id, focus = false) {
+  S.hrSection = id;
+  for (const panel of all('.hr-panel')) panel.hidden = panel.id !== 'hr-' + id;
+  for (const b of all('[data-hr-section]'))
+    b.setAttribute('aria-current', b.dataset.hrSection === id ? 'true' : 'false');
+  $('#hr-sections').value = id;
+  syncReminderAction();
+  if (focus) $('#hr-' + id + ' h2')?.focus();
+}
+function holidayRow(date = '', name = '') {
+  const dateControl = hrDate(
+    'holiday-date',
+    date,
+    `min="${S.hrYear}-04-01" max="${S.hrYear + 1}-03-31" required`
+  );
+  return `<div class="holiday-row"><label class="field">Date${dateControl}</label><label class="field">Holiday name<input name="holiday-name" maxlength="100" required value="${esc(name)}" placeholder="Holiday name"></label><button type="button" data-admin="remove-holiday" aria-label="Remove ${esc(name || 'holiday')}" title="Remove holiday">×</button></div>`;
+}
+function readHolidayRows() {
+  return all('.holiday-row').map((row) => ({
+    date: $('[name=holiday-date]', row).value,
+    name: $('[name=holiday-name]', row).value
+  }));
+}
+function syncReminderAction() {
+  const action = $('#year-reminder [data-action=review-fy]');
+  if (action)
+    action.hidden = S.page === 'admin' && S.hrSection === 'year' && S.hrYear === S.yearReminder?.year;
+}
+function switchHrYear(year) {
+  if (S.hrYear !== year && $('#year-form') && S.hrYear) {
+    S.holidayDrafts ||= {};
+    S.holidayDrafts[S.hrYear] = readHolidayRows();
+  }
+  S.hrYear = year;
+  renderYearForm();
+}
+function renderYearForm() {
+  const current = fiscal(S.today);
+  const fy = S.hrYear || S.yearReminder?.year || current;
+  S.hrYear = fy;
+  const settings = S.admin.settings;
+  const saved = Object.entries(settings.holidays)
+    .filter(([date]) => fiscal(date) === fy)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const decision = settings.financialYears?.[fy]?.state;
+  const rows = S.holidayDrafts?.[fy]?.map((r) => [r.date, r.name]) || saved;
+  syncReminderAction();
+  const state =
+    decision === 'confirmed' ? 'Holidays reviewed' : fy <= current ? 'Calendar open' : 'Awaiting review';
+  $('#year-form').innerHTML =
+    `<div class="year-identity"><label class="field">Calendar<select id="hr-year-select">${[current, current + 1].map((y) => '<option value="' + y + '"' + selected(y, fy) + '>' + fyLabel(y) + '</option>').join('')}</select></label><span class="year-state" data-state="${decision === 'confirmed' ? 'confirmed' : fy <= current ? 'open' : 'pending'}">${state}</span></div><p class="year-period">1 April ${fy} to 31 March ${fy + 1}</p><div class="year-holidays"><h3>Holidays</h3><p>Enter the dates Rubaroo will observe this year. You can add more later.</p><div id="holiday-rows">${rows.map(([d, n]) => holidayRow(d, n)).join('')}</div><p id="no-holidays" ${rows.length ? 'hidden' : ''}>No holidays entered for this year.</p><button type="button" data-admin="add-holiday">Add holiday</button></div><div class="hr-footer"><button type="button" data-admin="confirm-year" class="primary">${decision === 'confirmed' ? 'Update holidays' : 'Confirm financial year'}</button></div>`;
+}
 function renderAdmin() {
   const a = S.admin,
     s = a.settings,
     v = s.versions.at(-1),
     opts = optionsPeople();
+  const panels = {
+    staff:
+      '<label class="field">Staff member<select id="admin-person"><option value="">New staff member</option>' +
+      opts +
+      '</select></label><div id="person-form" class="adminform"></div>',
+    year: '<div id="year-form"></div>',
+    rules:
+      '<div class="adminform" id="policy-form">' +
+      af('Effective from', 'from', S.today, 'date') +
+      [
+        ['Weekend half day (minutes)', 'halfMinutes'],
+        ['Weekend full day (minutes)', 'fullMinutes'],
+        ['Residential workshop (minutes)', 'residentialMinutes'],
+        ['Credit valid for (days)', 'expiryDays'],
+        ['Probation (months)', 'probationMonths'],
+        ['Care days per year', 'careAnnual'],
+        ['Casual days per year', 'casualAnnual']
+      ]
+        .map(([label, k]) => af(label, k, v[k], 'number', 'min="0"'))
+        .join('') +
+      '<label class="field wide">Leave types, one code and name per line<textarea name="types">' +
+      esc(
+        Object.entries(v.types)
+          .map(([k, n]) => k + ' = ' + n)
+          .join('\n')
+      ) +
+      '</textarea></label><label class="field wide">Staff instructions<textarea name="instructions">' +
+      esc(s.instructions || '') +
+      '</textarea></label>' +
+      af('Reason', 'reason') +
+      button('preview', 'Preview a Saturday') +
+      adButton('policy', 'Apply dated rule') +
+      '<output id="policy-preview" class="wide"></output></div>',
+    finance:
+      '<div id="finance-form" class="adminform"><label class="field">Employee<select name="employee">' +
+      optionsPeople(a.people.filter((p) => p.hasTimesheet !== false)) +
+      '</select></label>' +
+      af('Date', 'date', S.today, 'date') +
+      '<label class="field">Correction<select name="kind"><option value="adjustment">Adjust a balance</option><option value="earning">Correct comp-off earned on this date</option><option value="usePlan">Correct credits used</option><option value="settlePlan">Correct shortfall settlement</option></select></label><label class="field">Balance<select name="bank"><option value="comp">Comp-off</option><option value="care">Care Leave</option><option value="casual">Casual Leave</option></select></label>' +
+      af('Adjustment in days', 'days', 0.5, 'number', 'step="0.5"') +
+      '<label class="field wide">Credit or booking ID and days, one per line<textarea name="plan" placeholder="2026-04-04 = 0.5"></textarea></label><label><input type="checkbox" name="automatic"> Restore automatic allocation</label>' +
+      af('Reason', 'reason') +
+      '<button type="button" data-admin="inspect-ledger">View credits and bookings</button>' +
+      adButton('finance', 'Apply correction') +
+      '<div class="wide" id="ledger-result"></div></div>',
+    mail:
+      '<div class="admin-table" role="region" aria-label="Email delivery records" tabindex="0"><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
+      a.mail
+        .map(
+          (m) =>
+            '<tr><td>' +
+            esc(m.kind) +
+            '</td><td>' +
+            esc(a.people.find((p) => p.id === m.employee)?.name || m.employee) +
+            '</td><td>' +
+            esc(m.state) +
+            '</td><td>' +
+            (['failed', 'uncertain'].includes(m.state)
+              ? '<button data-admin="retry" data-id="' +
+                esc(m.id) +
+                '" data-uncertain="' +
+                (m.state === 'uncertain') +
+                '">Review delivery</button>'
+              : '') +
+            '</td></tr>'
+        )
+        .join('') +
+      '</tbody></table></div>',
+    history: '<button data-admin="history">Show recent changes</button><div id="history"></div>',
+    backup:
+      '<p>' +
+      esc(
+        a.backup?.completed
+          ? 'Last completed backup: ' + indiaTimestamp_(a.backup.completed)
+          : 'The first backup has not completed.'
+      ) +
+      '</p>',
+    source: '<button data-admin="source-index">Browse workbook</button><div id="source-view"></div>'
+  };
+  const links = hrGroups
+    .map(
+      ([group, items]) =>
+        `<div class="hr-group"><p>${group}</p>${items.map(([id, label]) => `<button type="button" data-hr-section="${id}" aria-controls="hr-${id}">${label}</button>`).join('')}</div>`
+    )
+    .join('');
+  const options = hrGroups
+    .map(
+      ([group, items]) =>
+        `<optgroup label="${group}">${items.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</optgroup>`
+    )
+    .join('');
+  const content = hrGroups
+    .flatMap(([, items]) => items)
+    .map(
+      ([id, label]) =>
+        `<section hidden class="hr-panel" id="hr-${id}" aria-labelledby="hr-title-${id}"><h2 tabindex="-1" id="hr-title-${id}">${label}</h2>${panels[id]}</section>`
+    )
+    .join('');
   $('#main').innerHTML =
-    '<h1>HR and operations</h1><div class="admin-panels"><details open><summary>Staff and access</summary><label class="field">Staff member<select id="admin-person"><option value="">New staff member</option>' +
-    opts +
-    '</select></label><div id="person-form" class="adminform"></div></details>' +
-    '<details><summary>Leave rules and holidays</summary><div class="adminform" id="policy-form">' +
-    af('Effective from', 'from', S.today, 'date') +
-    [
-      ['Weekend half day (minutes)', 'halfMinutes'],
-      ['Weekend full day (minutes)', 'fullMinutes'],
-      ['Residential workshop (minutes)', 'residentialMinutes'],
-      ['Credit valid for (days)', 'expiryDays'],
-      ['Probation (months)', 'probationMonths'],
-      ['Care days per year', 'careAnnual'],
-      ['Casual days per year', 'casualAnnual']
-    ]
-      .map(([label, k]) => af(label, k, v[k], 'number', 'min="0"'))
-      .join('') +
-    '<label class="field wide">Leave types, one code and name per line<textarea name="types">' +
-    esc(
-      Object.entries(v.types)
-        .map(([k, n]) => k + ' = ' + n)
-        .join('\n')
-    ) +
-    '</textarea></label><label class="field wide">Holidays, one date and name per line<textarea name="holidays">' +
-    esc(
-      Object.entries(s.holidays)
-        .map(([k, n]) => k + ' = ' + n)
-        .join('\n')
-    ) +
-    '</textarea></label><label class="field wide">Staff instructions<textarea name="instructions">' +
-    esc(s.instructions || '') +
-    '</textarea></label>' +
-    af('Reason', 'reason') +
-    button('preview', 'Preview a Saturday') +
-    adButton('policy', 'Apply dated rule') +
-    '<output id="policy-preview" class="wide"></output></div></details>' +
-    '<details><summary>Balance corrections</summary><div id="finance-form" class="adminform"><label class="field">Employee<select name="employee">' +
-    optionsPeople(a.people.filter((p) => p.hasTimesheet !== false)) +
-    '</select></label>' +
-    af('Date', 'date', S.today, 'date') +
-    '<label class="field">Correction<select name="kind"><option value="adjustment">Adjust a balance</option><option value="earning">Correct comp-off earned on this date</option><option value="usePlan">Correct credits used</option><option value="settlePlan">Correct shortfall settlement</option></select></label><label class="field">Balance<select name="bank"><option value="comp">Comp-off</option><option value="care">Care Leave</option><option value="casual">Casual Leave</option></select></label>' +
-    af('Adjustment in days', 'days', 0.5, 'number', 'step="0.5"') +
-    '<label class="field wide">Credit or booking ID and days, one per line<textarea name="plan" placeholder="2026-04-04 = 0.5"></textarea></label><label><input type="checkbox" name="automatic"> Restore automatic allocation</label>' +
-    af('Reason', 'reason') +
-    adButton('inspect-ledger', 'View credits and bookings') +
-    adButton('finance', 'Apply correction') +
-    '<div class="wide" id="ledger-result"></div></div></details>' +
-    '<details><summary>Email delivery</summary><div class="admin-table" role="region" aria-label="Email delivery records" tabindex="0"><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
-    a.mail
-      .map(
-        (m) =>
-          '<tr><td>' +
-          esc(m.kind) +
-          '</td><td>' +
-          esc(a.people.find((p) => p.id === m.employee)?.name || m.employee) +
-          '</td><td>' +
-          esc(m.state) +
-          '</td><td>' +
-          (['failed', 'uncertain'].includes(m.state)
-            ? '<button data-admin="retry" data-id="' +
-              esc(m.id) +
-              '" data-uncertain="' +
-              (m.state === 'uncertain') +
-              '">Review delivery</button>'
-            : '') +
-          '</td></tr>'
-      )
-      .join('') +
-    '</tbody></table></div></details>' +
-    '<details><summary>Correction history</summary><button data-admin="history">Show recent changes</button><div id="history"></div></details><details><summary>Nightly backup</summary><p>' +
-    esc(
-      a.backup?.completed
-        ? 'Last completed backup: ' + indiaTimestamp_(a.backup.completed)
-        : 'The first backup has not completed.'
-    ) +
-    '</p></details><details><summary>Original workbook values</summary><button data-admin="source-index">Browse workbook</button><div id="source-view"></div></details></div>';
+    `<div class="hr-page"><h1>HR and operations</h1><div class="hr-layout"><aside class="hr-sidebar" aria-label="HR sections">${links}</aside><div class="field hr-mobile-switch"><label for="hr-sections">HR section</label><select id="hr-sections">${options}</select></div><div class="hr-content">${content}</div></div></div>`;
   renderPersonForm('');
   financeFields();
+  renderYearForm();
+  selectHrSection(S.hrSection || 'staff');
 }
 function financeFields() {
   const form = $('#finance-form'),
@@ -328,6 +444,33 @@ async function adminClick(el) {
   el.disabled = true;
   try {
     const action = el.dataset.admin;
+    if (action === 'add-holiday') {
+      $('#holiday-rows').insertAdjacentHTML('beforeend', holidayRow());
+      $('#no-holidays').hidden = true;
+      $('#holiday-rows').lastElementChild.querySelector('input').focus();
+      return;
+    }
+    if (action === 'remove-holiday') {
+      const row = el.closest('.holiday-row');
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      $('#no-holidays').hidden = !!$('#holiday-rows').children.length;
+      (next?.querySelector('input') || $('[data-admin=add-holiday]')).focus();
+      return;
+    }
+    if (action === 'confirm-year') {
+      for (const input of all('#holiday-rows input')) if (!input.reportValidity()) return;
+      const holidays = readHolidayRows();
+      await api('financialYear', {
+        year: S.hrYear,
+        base: S.admin.settings.revision || 0,
+        holidays,
+        request: uid()
+      });
+      cachedMonths.clear();
+      announce('Financial year updated');
+      return await show('admin', false);
+    }
     if (action === 'source-index') {
       await openSourceWorkbooks();
       return;
@@ -363,7 +506,6 @@ async function adminClick(el) {
         request: uid(),
         base: S.admin.settings.revision || 0,
         version: v,
-        holidays: pairs(f.holidays),
         instructions: f.instructions,
         reason: f.reason
       });
@@ -390,6 +532,9 @@ async function adminClick(el) {
           : '<p>None</p>');
       $('#ledger-result').innerHTML =
         list('Available credits', r.available) +
+        expiredCreditList(
+          r.expired.map((c) => ({ date: c.date, expiredOn: c.expiredOn, days: c.left / 2 }))
+        ) +
         list('Outstanding bookings', r.outstanding) +
         '<h3>Recorded allocations</h3>' +
         Object.entries(r.traces)
@@ -466,6 +611,12 @@ async function adminClick(el) {
     } else if (action === 'retry-checked') {
       await api('retryMail', { id: el.dataset.id, checked: true });
       $('#dialog').close();
+    }
+    cachedMonths.clear();
+    if (action === 'policy') {
+      const fresh = await api('bootstrap');
+      S.rules = fresh.rules;
+      S.instructions = fresh.instructions;
     }
     announce('Change recorded');
     await show('admin', false);

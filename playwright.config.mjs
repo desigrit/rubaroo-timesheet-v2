@@ -10,9 +10,17 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  webServer: {
-    command: 'node tools/dev.mjs',
-    url: 'http://127.0.0.1:4173/health',
-    reuseExistingServer: false
-  }
+  webServer: [
+    {
+      command: 'node tools/dev.mjs',
+      url: 'http://127.0.0.1:4173/health',
+      reuseExistingServer: false
+    },
+    {
+      command: 'node tools/dev.mjs',
+      env: { PORT: '4174', DEMO_TODAY: '2027-03-01' },
+      url: 'http://127.0.0.1:4174/health',
+      reuseExistingServer: false
+    }
+  ]
 });

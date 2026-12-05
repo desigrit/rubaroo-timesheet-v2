@@ -99,12 +99,21 @@ test('the compact calendar keeps India today marked and shows leave and actual e
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   // Use the isolated server to exercise ledger acknowledgements without editing another test's dates.
+  const holiday = 'Youth volunteers’ annual community gathering';
+  await page.route('**/api', async (route) => {
+    if (route.request().postDataJSON().method !== 'bootstrap') return route.continue();
+    const response = await route.fetch(),
+      payload = await response.json();
+    payload.result.calendar.data.labels['2026-12-05'] = holiday;
+    await route.fulfill({ json: payload });
+  });
   await page.goto('http://127.0.0.1:4175/?as=staff-one&date=2026-12-05');
   const row = page.locator('[data-expand="2026-12-05"]');
   const today = page.locator('.mobile-row[aria-current=date]');
   await expect(today).toHaveAttribute('data-expand', '2026-12-04');
   await expect(today).toContainText('Today');
   await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.mobile-form .daylabel')).toHaveText(holiday);
   const form = page.locator('.mobile-form');
   await form.locator('[data-field=checkIn]').fill('0900');
   await form.locator('[data-field=checkOut]').fill('1200');
@@ -127,9 +136,68 @@ test('the compact calendar keeps India today marked and shows leave and actual e
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const clipped = await row.locator('.leave-chip').evaluate((el) => getComputedStyle(el).textOverflow);
     expect(clipped).toBe('ellipsis');
+    if (width === 320)
+      expect(await row.locator('.row-summary').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+        true
+      );
     if (browserName === 'chromium' && width === 390)
       await page.screenshot({ path: 'test-results/screens/mobile-calendar-credit.png' });
   }
   await expect(today).toHaveAttribute('aria-current', 'date');
   await expect(page.locator('[data-expand="2026-12-01"] .earned-chip')).toHaveCount(0);
+});
+
+test('all themes keep calendar, dashboard, team and HR controls readable', async ({
+  page,
+  browserName
+}) => {
+  await page.goto('/?as=hr-team');
+  const settings = page.getByRole('button', { name: 'Appearance settings' }),
+    dialog = page.getByRole('dialog', { name: 'Appearance' });
+  const contrast = (locator) =>
+    locator.evaluate((el) => {
+      const luminance = (colour) =>
+        colour
+          .match(/[\d.]+/g)
+          .slice(0, 3)
+          .map(Number)
+          .map((value) => {
+            const s = value / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          })
+          .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+      let parent = el;
+      while (parent.parentElement && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)')
+        parent = parent.parentElement;
+      const a = luminance(getComputedStyle(el).color),
+        b = luminance(getComputedStyle(parent).backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+  for (const [theme, palette] of [
+    ['Rubaroo', 'rubaroo'],
+    ['Gulmohar', 'gulmohar'],
+    ['Jamun', 'jamun']
+  ]) {
+    for (const mode of ['Light', 'Dark']) {
+      await settings.click();
+      await dialog.getByText(theme, { exact: true }).click();
+      await dialog.getByText(mode, { exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-palette', palette);
+      await expect(page.locator('html')).toHaveAttribute('data-tone', mode.toLowerCase());
+      expect(await contrast(dialog.getByText('Display mode'))).toBeGreaterThanOrEqual(4.5);
+      await page.keyboard.press('Escape');
+      expect(await contrast(page.locator('h1'))).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  for (const [tab, target, selector] of [
+    ['Team', 'Team', '.section-intro'],
+    ['Dashboard', 'Leave dashboard', '.usage-intro p'],
+    ['HR', 'HR and operations', '.hr-group [aria-current=true]']
+  ]) {
+    await page.getByRole('button', { name: tab, exact: true }).click();
+    await expect(page.getByRole('heading', { name: target, exact: true })).toBeVisible();
+    expect(await contrast(page.locator(selector))).toBeGreaterThanOrEqual(4.5);
+    if (browserName === 'chromium')
+      await page.screenshot({ path: 'test-results/screens/dark-' + tab.toLowerCase() + '.png' });
+  }
 });

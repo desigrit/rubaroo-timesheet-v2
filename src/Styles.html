@@ -2118,8 +2118,8 @@
     height: 21px;
   }
   [data-tone='dark'] .brandmark {
-    background: #fff;
-    border-radius: 4px;
+    filter: invert(1) hue-rotate(180deg) saturate(0.75) brightness(1.12);
+    mix-blend-mode: screen;
   }
   .quiet,
   .export-action {
@@ -2500,7 +2500,26 @@
     line-height: 1.42;
   }
   .comic-talk div + div {
-    margin-top: 8px;
+    margin: 8px 0 0 8px;
+  }
+  .comic-talk div {
+    position: relative;
+    padding: 6px 9px;
+    margin-right: 8px;
+    border-radius: 4px;
+    background: var(--bubble, #ffffffbd);
+  }
+  .comic-talk div::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: -5px;
+    border-block: 4px solid transparent;
+    border-right: 5px solid var(--bubble, #ffffffbd);
+  }
+  .comic-talk div + div::before {
+    inset-inline: auto -5px;
+    transform: scaleX(-1);
   }
   .comic-talk dt {
     display: inline;
@@ -2561,6 +2580,7 @@
   }
   [data-tone='dark'] .guide-cover,
   [data-tone='dark'] .guide-vignette {
+    --bubble: #ffffff12;
     --art-ink: #f8ead8;
     --art-face: #493f39;
     --art-gold: #ba8841;
@@ -2660,19 +2680,33 @@
       display: none;
     }
     .guide-cover {
-      gap: 8px;
-      grid-template-columns: minmax(0, 1.35fr) minmax(85px, 0.75fr);
+      gap: 5px 6px;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
       padding: 17px;
+    }
+    .guide-cover > div {
+      display: contents;
+    }
+    .guide-cover > .guide-art {
+      grid-area: 1 / 2;
     }
     .guide-cover h1 {
       font-size: clamp(1.7rem, 7vw, 2.35rem);
+      margin: 0;
     }
     .guide-cover p {
       font-size: 0.92rem;
+      grid-column: 1 / -1;
+      max-width: 40ch;
     }
     .guide-contents {
-      gap: 0 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 8px;
       font-size: 0.88rem;
+    }
+    .guide-contents button {
+      text-align: left;
     }
     .guide-chapter {
       grid-template-columns: minmax(0, 1fr);
@@ -2681,7 +2715,7 @@
     }
     .guide-vignette {
       display: grid;
-      grid-template-columns: minmax(60px, 0.72fr) minmax(0, 1.45fr);
+      grid-template-columns: minmax(58px, 0.55fr) minmax(0, 1.55fr);
       align-items: center;
       gap: 12px;
       padding: 12px;

@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { harness } from './harness.mjs';
+import { lib } from './harness.mjs';
+import { platform } from './mock-platform.mjs';
 const date = process.env.DEMO_TODAY || '2026-12-04';
-const { call } = harness(date),
+const { call, ctx } = platform(date),
   accounts = new Set(['staff-one', 'staff-two', 'hr-team', 'owner']);
 if (date === '2027-03-01') {
   call('policy', {
@@ -39,6 +40,8 @@ for (const [d, fields] of [
     'staff-one@example.org'
   );
 }
+ctx.url = 'http://127.0.0.1:' + (process.env.PORT || 4173) + '/';
+lib.backUpTimesheet();
 const html = (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')).replaceAll(
   '__RUBAROO_ACCOUNT_RETURN__',
   encodeURIComponent('http://127.0.0.1:' + (process.env.PORT || 4173) + '/')
@@ -67,14 +70,15 @@ const server = createServer(async (req, res) => {
     let size = 0;
     for await (const t of req) {
       size += t.length;
-      if (size > 100000) throw Error('Request too large');
+      if (size > 20000000) throw Error('Request too large');
       parts.push(t);
     }
     const { method, params } = JSON.parse(Buffer.concat(parts).toString());
     const cookie = req.headers.cookie?.match(/(?:^|;\s*)local_account=([\w-]+)/)?.[1] || 'staff-one';
-    const result = call(method, params, (accounts.has(cookie) ? cookie : 'unknown') + '@example.org');
+    ctx.email = (accounts.has(cookie) ? cookie : 'unknown') + '@example.org';
+    const result = lib.rpc(method, params);
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true, result }));
+    res.end(JSON.stringify(result));
   } catch (e) {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: false, code: e.code || 'temporary', message: e.message }));

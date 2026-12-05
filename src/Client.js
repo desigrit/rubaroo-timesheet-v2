@@ -44,7 +44,53 @@
   };
   let queue, flashTimer, tabId, clockDraftKey;
   const cachedMonths = new Map();
+  const fetchingMonths = new Map();
+  const narrowCalendar = matchMedia('(max-width:700px)');
+  narrowCalendar.addEventListener('change', () => {
+    if (S.page === 'sheet' && S.monthData) renderSheet(true);
+  });
+  function invalidateMonths(employee) {
+    for (const map of [cachedMonths, fetchingMonths])
+      for (const key of map.keys()) if (!employee || key.startsWith(employee + '~')) map.delete(key);
+  }
+  function fetchMonth(employee, month) {
+    const key = employee + '~' + month;
+    const cached = cachedMonths.get(key);
+    if (cached && Date.now() - cached.at < 60000) return Promise.resolve(cached.data);
+    if (fetchingMonths.has(key)) return fetchingMonths.get(key);
+    const request = readCalendar('month', { employee, month, window: true })
+      .then((data) => {
+        if (fetchingMonths.get(key) === request) cacheMonth(employee, month, data);
+        return data;
+      })
+      .finally(() => {
+        if (fetchingMonths.get(key) === request) fetchingMonths.delete(key);
+      });
+    fetchingMonths.set(key, request);
+    return request;
+  }
+  let hoverTimer;
+  function calendarIntent(e) {
+    const el = e.target.closest?.('[data-person],[data-action="prev"],[data-action="next"]');
+    if (!S.actor || !el || (e.type === 'pointerover' && el.contains(e.relatedTarget))) return;
+    clearTimeout(hoverTimer);
+    const employee = el.dataset.person || S.employee;
+    const month = el.dataset.person
+      ? S.today.slice(0, 7)
+      : monthShift(S.month, el.dataset.action === 'prev' ? -1 : 1);
+    hoverTimer = setTimeout(() => {
+      if (el.isConnected && (el.matches(':hover') || el === document.activeElement))
+        fetchMonth(employee, month).catch(() => {});
+    }, 150);
+  }
+  document.addEventListener('pointerover', calendarIntent);
+  document.addEventListener('focusin', calendarIntent);
   function cacheMonth(employee, month, data) {
+    if (data.nearby) {
+      for (const neighbour of data.nearby) cacheMonth(employee, neighbour.month, neighbour.data);
+      data = { ...data };
+      delete data.nearby;
+    }
     const key = employee + '~' + month;
     cachedMonths.delete(key);
     cachedMonths.set(key, { data, at: Date.now() });
@@ -76,7 +122,8 @@
     }, 4500);
   }
   async function api(method, params = {}) {
-    if (S.actor && method !== 'bootstrap') params = { ...params, expectedActor: S.actor.id };
+    if (S.actor && method !== 'bootstrap')
+      params = { ...params, expectedActor: S.actor.id, expectedGeneration: S.generation };
     let response;
     if (window.google?.script?.run)
       response = await new Promise((resolve, reject) =>
@@ -91,6 +138,17 @@
       response = await r.json();
     }
     if (!response.ok) {
+      if (response.code === 'restored' && S.appUrl) {
+        invalidateMonths();
+        modal(
+          'Timesheet restored',
+          '<p>' +
+            esc(response.message) +
+            '</p><a class="primary" target="_top" href="' +
+            esc(S.appUrl) +
+            '">Reopen timesheet</a>'
+        );
+      }
       const e = new Error(response.message || 'The service could not finish.');
       e.code = response.code;
       throw e;
@@ -400,7 +458,7 @@
       (editable() ? '' : '<span class="read-only">View only</span>') +
       indicator() +
       (S.instructions ? button('instructions', 'Staff instructions', 'textbtn') : '') +
-      '</div></div><label class="year-picker" for="fy">Financial year<select id="fy">' +
+      '</div></div><div class="sheet-actions"><label class="year-picker" for="fy">Financial year<select id="fy">' +
       years
         .map(
           (y) =>
@@ -415,7 +473,9 @@
             '</option>'
         )
         .join('') +
-      '</select></label></div>';
+      '</select></label>' +
+      button('export-excel', 'Download Excel') +
+      '</div></div>';
     const reason =
       other() && hr()
         ? '<div class="banner"><label>Reason for HR corrections <input id="reason" maxlength="600" value="' +
@@ -423,7 +483,7 @@
           '" placeholder="Enter a reason to edit this timesheet"></label></div>'
         : '';
     let desktop = '';
-    if (S.view === 'grid') {
+    if (!narrowCalendar.matches && S.view === 'grid') {
       const rows = days
         .map((d) => {
           const v = fields(d),
@@ -502,7 +562,7 @@
           ? '<div class="foot"><span class="sub">Tab moves between fields. Ctrl + Enter moves to the next date.</span></div>'
           : '') +
         '</div>';
-    } else {
+    } else if (!narrowCalendar.matches) {
       const list = days
         .map(
           (d) =>
@@ -535,33 +595,34 @@
         button('nextday', 'Next day', 'primary') +
         '</div></section></div>';
     }
-    const mobile =
-      '<div class="mobile-list surface">' +
-      days
-        .map(
-          (d) =>
-            '<button class="mobile-row" data-expand="' +
-            d +
-            '" aria-expanded="' +
-            (S.expanded === d) +
-            '"><span><strong>' +
-            esc(dateInfo(d)) +
-            '</strong> · ' +
-            weekday(d) +
-            '</span><span class="sub"><span data-row-leave="' +
-            d +
-            '">' +
-            leaveChip(d, fields(d).leave) +
-            '</span> <span data-summary="' +
-            d +
-            '">' +
-            esc(duration(fields(d)) || S.monthData.labels[d] || '') +
-            '</span> ' +
-            '<span class="row-chevron" aria-hidden="true"></span></span></button>' +
-            (S.expanded === d ? '<div class="mobile-form">' + dayForm(d) + '</div>' : '')
-        )
-        .join('') +
-      '</div>';
+    const mobile = !narrowCalendar.matches
+      ? ''
+      : '<div class="mobile-list surface">' +
+        days
+          .map(
+            (d) =>
+              '<button class="mobile-row" data-expand="' +
+              d +
+              '" aria-expanded="' +
+              (S.expanded === d) +
+              '"><span><strong>' +
+              esc(dateInfo(d)) +
+              '</strong> · ' +
+              weekday(d) +
+              '</span><span class="sub"><span data-row-leave="' +
+              d +
+              '">' +
+              leaveChip(d, fields(d).leave) +
+              '</span> <span data-summary="' +
+              d +
+              '">' +
+              esc(duration(fields(d)) || S.monthData.labels[d] || '') +
+              '</span> ' +
+              '<span class="row-chevron" aria-hidden="true"></span></span></button>' +
+              (S.expanded === d ? '<div class="mobile-form">' + dayForm(d) + '</div>' : '')
+          )
+          .join('') +
+        '</div>';
     $('#main').innerHTML = head + monthToolbar() + reason + desktop + mobile;
     if (focus) $(focus)?.focus({ preventScroll: true });
     for (const [selector, offset] of positions) {
@@ -603,9 +664,18 @@
     const cached = cachedMonths.get(key);
     let data = cached && Date.now() - cached.at < 60000 ? cached.data : null;
     if (!data && !S.monthData)
-      main.innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
+      main.innerHTML =
+        '<div aria-busy="true"><h1>' +
+        esc(other() ? person().name + '’s timesheet' : 'My timesheet') +
+        '</h1><p role="status">Loading entries for ' +
+        esc(monthName(month + '-01')) +
+        '…</p><div class="loading-dates" aria-hidden="true">' +
+        monthDays(month)
+          .map((d) => '<div><strong>' + short(d) + '</strong> ' + weekday(d) + '</div>')
+          .join('') +
+        '</div></div>';
     try {
-      if (!data) data = await readCalendar('month', { employee, month });
+      if (!data) data = await fetchMonth(employee, month);
       if (seq !== S.seq || S.page !== 'sheet') return;
       // The previous deployment supplied year choices in a separate response.
       if (!Array.isArray(data.years))
@@ -655,6 +725,52 @@
   }
   const dialog = $('#dialog');
   let dialogOpener;
+  function downloadBytes(name, bytes, type) {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.target = '_self';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  async function downloadTimesheet(button) {
+    if (button.disabled) return;
+    const employee = S.employee,
+      year = fiscal(S.date);
+    button.disabled = true;
+    button.textContent = 'Preparing Excel…';
+    try {
+      const pending = () => queue.items.some((i) => i.employee === employee && fiscal(i.date) === year);
+      if (pending()) {
+        if (queue.running)
+          await new Promise((resolve) => {
+            const end = Date.now() + 6000;
+            const check = () =>
+              !queue.running || Date.now() >= end ? resolve() : setTimeout(check, 80);
+            check();
+          });
+        await queue.flush(true);
+        if (pending())
+          throw Error(
+            'Your edits are still waiting to save. Download the workbook after they have saved.'
+          );
+      }
+      const data = await api('exportTimesheet', { employee, year });
+      const safe = data.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim() || 'Staff';
+      downloadBytes(
+        safe + ' - Timesheet FY ' + year + '-' + String(year + 1).slice(-2) + '.xlsx',
+        timesheetWorkbook_(data, fflate),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      announce('Excel workbook downloaded.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Download Excel';
+    }
+  }
   function modal(title, html, opener = document.activeElement) {
     if (!dialog.open) dialogOpener = opener;
     $('#dialog-title').textContent = title;
@@ -774,6 +890,9 @@
     announce(e.message || String(e));
   }
   function openPerson(id) {
+    try {
+      sessionStorage.setItem('rub-last-person.' + S.actor.id, id);
+    } catch {}
     S.employee = id;
     S.reason = '';
     S.monthData = null;
@@ -874,6 +993,7 @@
     if (el.id === 'close-dialog') return $('#dialog').close();
     const act = el.dataset.action;
     if (!act) return;
+    if (act === 'export-excel') return downloadTimesheet(el);
     if (act === 'retry-sheet') return loadSheet();
     if (act === 'review') return editReview(el);
     if (act === 'instructions')
@@ -1010,12 +1130,15 @@
     const params = Object.fromEntries(new URLSearchParams(route));
     const b = await readCalendar('bootstrap', {
       calendar: true,
+      window: true,
       employee: params.employee || '',
       date: params.date || '',
       view: params.view || ''
     });
     Object.assign(S, {
       actor: b.actor,
+      generation: b.generation || '',
+      appUrl: b.appUrl,
       people: b.people,
       today: b.today,
       employee: b.actor.id,
@@ -1060,13 +1183,15 @@
         removeItem: () => {}
       };
     }
-    clockDraftKey = 'rubaroo.clocks.' + b.domain + '.' + b.actor.id;
+    clockDraftKey =
+      'rubaroo.clocks.' + b.domain + '.' + b.actor.id + (S.generation ? '.' + S.generation : '');
     try {
       clockDrafts = new Map(JSON.parse(sessionStorage.getItem(clockDraftKey) || '[]'));
     } catch {
       clockDrafts = new Map();
     }
-    const prefix = 'rubaroo.drafts.' + b.domain + '.' + b.actor.id + '.',
+    const prefix =
+        'rubaroo.drafts.' + b.domain + '.' + b.actor.id + '.' + (S.generation ? S.generation + '.' : ''),
       key = prefix + tabId;
     queue = new DraftQueue({
       storage,
@@ -1075,7 +1200,7 @@
       send: (a) => api('saveDay', a),
       changed: stateStatus,
       accepted: (i, e, traces) => {
-        for (const k of cachedMonths.keys()) if (k.startsWith(i.employee + '~')) cachedMonths.delete(k);
+        invalidateMonths(i.employee);
         remember(i.employee, e);
         if (
           S.page === 'sheet' &&

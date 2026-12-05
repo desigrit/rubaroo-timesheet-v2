@@ -228,7 +228,13 @@ function renderAdmin() {
           ? 'Last completed backup: ' + indiaTimestamp_(a.backup.completed)
           : 'The first backup has not completed.'
       ) +
-      '</p>',
+      '</p><div class="backup-actions"><button type="button" data-admin="backup-list">View backups</button><button type="button" data-admin="backup-restore">Restore backup</button>' +
+      (a.backupUrl
+        ? '<a href="' +
+          esc(a.backupUrl) +
+          '" target="_blank" rel="noopener">Open backup folder in Drive</a>'
+        : '') +
+      '</div>',
     source: '<button data-admin="source-index">Browse workbook</button><div id="source-view"></div>'
   };
   const links = hrGroups
@@ -444,6 +450,7 @@ async function adminClick(el) {
   el.disabled = true;
   try {
     const action = el.dataset.admin;
+    if (action.startsWith('backup-')) return await backupAction(action, el);
     if (action === 'add-holiday') {
       $('#holiday-rows').insertAdjacentHTML('beforeend', holidayRow());
       $('#no-holidays').hidden = true;
@@ -467,7 +474,7 @@ async function adminClick(el) {
         holidays,
         request: uid()
       });
-      cachedMonths.clear();
+      invalidateMonths();
       announce('Financial year updated');
       return await show('admin', false);
     }
@@ -612,7 +619,7 @@ async function adminClick(el) {
       await api('retryMail', { id: el.dataset.id, checked: true });
       $('#dialog').close();
     }
-    cachedMonths.clear();
+    invalidateMonths();
     if (action === 'policy') {
       const fresh = await api('bootstrap');
       S.rules = fresh.rules;

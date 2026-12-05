@@ -21,16 +21,23 @@ function unwire_(v) {
   if ('integerValue' in v) return Number(v.integerValue);
   return Object.values(v)[0];
 }
-function firestore_(project) {
+function firestore_(project, generation = '', staging = false) {
   if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project || ''))
     problem_('setup', 'Configure the Rubaroo Google Cloud project.');
   const root = 'projects/' + project + '/databases/(default)/documents',
     api = 'https://firestore.googleapis.com/v1/' + root;
+  if (generation && !/^[a-f0-9]{32}$/.test(generation)) throw Error('Invalid restore generation.');
+  const prefix = generation ? 'r' + generation + '_' : '';
+  const collectionId = (col) =>
+    ['system', 'ops'].includes(col) || (col === 'mail' && !staging) ? col : prefix + col;
+  const physical = (path) => path.replace(/^[^/]+/, collectionId);
+  let oauthToken;
   function request(method, suffix, body) {
+    if (!oauthToken) oauthToken = ScriptApp.getOAuthToken();
     const op = {
       url: api + suffix,
       method,
-      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      headers: { Authorization: 'Bearer ' + oauthToken },
       muteHttpExceptions: true
     };
     if (body) {
@@ -71,38 +78,43 @@ function firestore_(project) {
   }
   function row(d) {
     return {
-      path: d.name.slice(root.length + 1),
+      path: d.name.slice(root.length + 1).replace(new RegExp('^' + prefix), ''),
       token: d.updateTime,
       value: unwire_({ mapValue: { fields: d.fields || {} } })
     };
   }
   function query(collection, extra, readTime) {
     return send('post', ':runQuery', {
-      structuredQuery: { from: [{ collectionId: collection }], ...extra },
+      structuredQuery: { from: [{ collectionId: collectionId(collection) }], ...extra },
       ...(readTime ? { readTime } : {})
     })
       .filter((item) => item.document)
       .map((item) => row(item.document));
   }
-  function prefixQuery(col, prefix, fields) {
+  function prefixQuery(col, start, fields, end = start + '\uf8ff') {
     const field = { fieldPath: '__name__' },
-      first = root + '/' + col + '/' + prefix;
+      base = root + '/' + collectionId(col) + '/';
     return {
       ...(fields ? { select: { fields: fields.map((fieldPath) => ({ fieldPath })) } } : {}),
       orderBy: [{ field, direction: 'ASCENDING' }],
-      startAt: { values: [{ referenceValue: first }], before: true },
-      endAt: { values: [{ referenceValue: first + '\uf8ff' }], before: false }
+      startAt: { values: [{ referenceValue: base + start }], before: true },
+      endAt: { values: [{ referenceValue: base + end }], before: false }
     };
   }
   return {
     get(path) {
-      const d = send('get', '/' + path.split('/').map(encodeURIComponent).join('/'), null, true);
+      const d = send(
+        'get',
+        '/' + physical(path).split('/').map(encodeURIComponent).join('/'),
+        null,
+        true
+      );
       return d ? row(d) : null;
     },
     many(paths) {
       if (!paths.length) return {};
       return Object.fromEntries(
-        send('post', ':batchGet', { documents: paths.map((p) => root + '/' + p) })
+        send('post', ':batchGet', { documents: paths.map((p) => root + '/' + physical(p)) })
           .filter((r) => r.found)
           .map((r) => {
             const d = row(r.found);
@@ -113,22 +125,57 @@ function firestore_(project) {
     prefix(col, prefix, fields) {
       return query(col, prefixQuery(col, prefix, fields));
     },
-    calendarMonth(id, month, fy) {
+    range(col, start, end, fields) {
+      return query(col, prefixQuery(col, start, fields, end));
+    },
+    calendarMonth(id, month, fy, withAccess = false, nearby = false) {
+      const first = month + '-01',
+        start = nearby ? addMonths_(first, -1) : first,
+        end = addDays_(addMonths_(first, nearby ? 2 : 1), -1);
+      const books = [...new Set([fiscal_(start), fy, fiscal_(end)])].map(
+        (year) => 'books/' + id + '~' + year
+      );
       const readPrefix = (col, prefix, fields) =>
         request('post', ':runQuery', {
-          structuredQuery: { from: [{ collectionId: col }], ...prefixQuery(col, prefix, fields) }
+          structuredQuery: {
+            from: [{ collectionId: collectionId(col) }],
+            ...prefixQuery(col, prefix, fields)
+          }
         });
       const requests = [
-        readPrefix('entries', id + '~' + month),
-        request('get', '/books/' + encodeURIComponent(id + '~' + fy)),
+        request('post', ':runQuery', {
+          structuredQuery: {
+            from: [{ collectionId: collectionId('entries') }],
+            ...prefixQuery(
+              'entries',
+              id + '~' + start,
+              ['date', 'fields', 'earn', 'updated', 'version', 'sources', 'allocationVerified'],
+              id + '~' + end
+            )
+          }
+        }),
+        request('post', ':batchGet', {
+          documents: [...books, ...(withAccess ? ['config/roster', 'config/policy'] : [])].map(
+            (p) => root + '/' + physical(p)
+          )
+        }),
         readPrefix('books', id + '~', ['fy'])
       ];
-      const [entries, book, years] = UrlFetchApp.fetchAll(requests).map((res, i) =>
-        unpack(res, requests[i].method, i === 1)
+      const [entries, docs, years] = UrlFetchApp.fetchAll(requests).map((res, i) =>
+        unpack(res, requests[i].method, false)
+      );
+      const records = Object.fromEntries(
+        docs
+          .filter((r) => r.found)
+          .map((r) => {
+            const record = row(r.found);
+            return [record.path, record];
+          })
       );
       return {
+        records,
         entries: entries.filter((x) => x.document).map((x) => row(x.document)),
-        book: book ? row(book) : null,
+        book: records['books/' + id + '~' + fy] || null,
         years: years.filter((x) => x.document).map((x) => row(x.document).value.fy)
       };
     },
@@ -169,7 +216,7 @@ function firestore_(project) {
           orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
           limit: size + 1,
           ...(token
-            ? { startAt: { values: [{ referenceValue: root + '/' + token }], before: false } }
+            ? { startAt: { values: [{ referenceValue: root + '/' + physical(token) }], before: false } }
             : {})
         },
         readTime
@@ -179,17 +226,26 @@ function firestore_(project) {
     },
     snapshotTime() {
       const r = send('post', ':runQuery', {
-        structuredQuery: { from: [{ collectionId: 'config' }], limit: 1 }
+        structuredQuery: { from: [{ collectionId: collectionId('config') }], limit: 1 }
       });
       // Snapshot reads accept at most microsecond precision.
       return r[r.length - 1].readTime.replace(/(\.\d{6})\d+(?=Z$)/, '$1');
+    },
+    remove(rows) {
+      if (rows.length)
+        send('post', ':commit', {
+          writes: rows.map((r) => ({
+            delete: root + '/' + physical(r.path),
+            currentDocument: { updateTime: r.token }
+          }))
+        });
     },
     commit(writes) {
       if (!writes.length) return;
       if (writes.length > 500) problem_('invalid', 'This operation exceeds one database transaction.');
       send('post', ':commit', {
         writes: writes.map((w) => ({
-          update: { name: root + '/' + w.path, fields: wire_(w.value).mapValue.fields },
+          update: { name: root + '/' + physical(w.path), fields: wire_(w.value).mapValue.fields },
           currentDocument: w.token ? { updateTime: w.token } : { exists: false }
         }))
       });

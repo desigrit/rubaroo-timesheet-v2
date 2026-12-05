@@ -785,7 +785,7 @@
       }
       S.hrYear = S.yearReminder.year;
       return show('admin').then(() => {
-        if (S.page === 'admin') $('#hr-year')?.focus({ preventScroll: true });
+        if (S.page === 'admin') $('#hr-year h2')?.focus({ preventScroll: true });
       });
     }
     if (el.dataset.showBank) {
@@ -954,7 +954,7 @@
       renderPersonForm(t.value);
     }
     if (t.id === 'hr-sections') selectHrSection(t.value);
-    if (t.id === 'hr-year') {
+    if (t.id === 'hr-year-select') {
       switchHrYear(Number(t.value));
     }
     Promise.resolve(task).catch(onError);

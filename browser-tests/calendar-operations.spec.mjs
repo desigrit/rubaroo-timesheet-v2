@@ -63,11 +63,19 @@ test('March financial-year banner and HR calendar work on desktop and mobile', a
   await expect(review).toBeHidden();
   await expect(page.locator('.holiday-row time').first()).toHaveText('14 Apr 2027');
   await capture('financial-year');
+  const bounds = await page
+    .locator('.holiday-row')
+    .first()
+    .evaluate((row) => {
+      const [date, name] = [...row.querySelectorAll('input')].map((el) => el.getBoundingClientRect());
+      return date.right <= name.left || date.bottom <= name.top;
+    });
+  expect(bounds).toBe(true);
   await page.getByRole('button', { name: 'Add holiday' }).click();
   await page.locator('[name=holiday-date]').last().fill('2027-08-15');
   await page.locator('[name=holiday-name]').last().fill('Independence Day');
-  await page.locator('#hr-year').selectOption('2026');
-  await page.locator('#hr-year').selectOption('2027');
+  await page.getByRole('combobox', { name: 'Calendar', exact: true }).selectOption('2026');
+  await page.getByRole('combobox', { name: 'Calendar', exact: true }).selectOption('2027');
   await expect(page.locator('[name=holiday-name]').last()).toHaveValue('Independence Day');
   await page.getByRole('button', { name: 'Confirm financial year' }).click();
   await expect(review).toBeHidden();

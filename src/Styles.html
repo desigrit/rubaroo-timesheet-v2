@@ -1943,13 +1943,18 @@
   .hr-date,
   .hr-date input {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .holiday-row .field {
+    grid-template-columns: minmax(0, 1fr);
   }
   .hr-date time {
     font-weight: 400;
     font-size: 1rem;
     white-space: nowrap;
   }
-  @media (min-width: 360px) and (max-width: 700px) {
+  @media (min-width: 470px) and (max-width: 700px) {
     .holiday-row {
       grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.15fr) 32px;
       gap: 6px;

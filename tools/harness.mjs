@@ -4,6 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 const names = [
   'LocalTime',
   'Ledger',
+  'Email',
+  'Calendar',
+  'Pdf',
   'Service',
   'Backup',
   'Recovery',
@@ -77,9 +80,18 @@ export class MemoryStore {
   balanceBooks(employeeIds) {
     return this.prefix('books', '').filter((row) => employeeIds.includes(row.value.employee));
   }
-  recent(collection, field, limit) {
+  recent(collection, field, limit, cursor) {
     return this.prefix(collection, '')
-      .sort((a, b) => String(b.value[field]).localeCompare(String(a.value[field])))
+      .filter(
+        (r) =>
+          !cursor ||
+          r.value[field] < cursor.created ||
+          (r.value[field] === cursor.created && r.path < collection + '/' + cursor.id)
+      )
+      .sort(
+        (a, b) =>
+          String(b.value[field]).localeCompare(String(a.value[field])) || b.path.localeCompare(a.path)
+      )
       .slice(0, limit);
   }
   page(col, token, _, limit = 100) {

@@ -12,6 +12,9 @@ await write('Appearance.html', appearance);
 const modules = [
   'LocalTime',
   'Ledger',
+  'Email',
+  'Calendar',
+  'Pdf',
   'Firestore',
   'Service',
   'Runtime',
@@ -30,7 +33,14 @@ await write('Index.html', index);
 await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
   iconSource = await read('src/Icons.js'),
-  admin = (await read('src/AdminClient.js')) + '\n' + (await read('src/BackupClient.js')),
+  admin =
+    (await read('src/AdminClient.js')) +
+    '\n' +
+    (await read('src/BackupClient.js')) +
+    '\n' +
+    (await read('src/EmailClient.js')) +
+    '\n' +
+    (await read('src/DayClient.js')),
   dashboard = await read('src/DashboardClient.js'),
   team = (await read('src/TeamClient.js')) + '\n' + (await read('src/GuideClient.js')),
   zip =

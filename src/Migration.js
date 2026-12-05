@@ -159,7 +159,7 @@ function readLegacySheet_(id) {
       email,
       name,
       joined,
-      active: String(r[1]).trim().toLowerCase() === 'active',
+      active: ['active', 'probation'].includes(String(r[1]).trim().toLowerCase()),
       position: String(r[3] || ''),
       supervisorName: String(r[4] || ''),
       supervisor: String(r[5] || ''),

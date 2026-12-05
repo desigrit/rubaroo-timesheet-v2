@@ -57,11 +57,11 @@ test('the shared dashboard charts the ledger, handles zero earnings and keeps al
   await expect(page.getByRole('dialog')).toContainText('outstanding shortfall is 1 day.');
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(table.getByRole('button', { name: 'Balance details for Meera Shah' })).toBeFocused();
-  await select.getByRole('button', { name: 'Care leave' }).click();
+  await select.getByRole('button', { name: 'Care Leave' }).click();
   expect(dates).toEqual(['2026-12-04']);
   await page.locator('#balance-date').fill('2026-03-31');
   await expect(page.getByText(/Financial year 2025–26/)).toBeVisible();
-  await expect(select.getByRole('button', { name: 'Care leave' })).toHaveAttribute(
+  await expect(select.getByRole('button', { name: 'Care Leave' })).toHaveAttribute(
     'aria-pressed',
     'true'
   );

@@ -214,12 +214,14 @@
   function leaveOptions(d, val) {
     let s = '<option value="">None</option>';
     const map = typesOn(d);
+    const rule = [...(S.monthData?.versions || [])].reverse().find((v) => v.from <= d);
     for (const [key, name] of Object.entries(map))
       for (const n of [2, 1])
         s +=
           '<option value="' +
           esc(key + ':' + n) +
           '"' +
+          (key === 'casual' && rule?.casualFrom > d && val !== key + ':' + n ? ' disabled' : '') +
           selected(val, key + ':' + n) +
           '>' +
           esc(name + (n === 1 ? ' · half day' : '')) +
@@ -365,6 +367,7 @@
       '">' +
       traceNotes(d) +
       '</div>' +
+      dayExtras(d, v) +
       (S.monthData.labels[d] ? '<p class="daylabel">' + esc(S.monthData.labels[d]) + '</p>' : '')
     );
   }
@@ -481,23 +484,12 @@
       (editable() ? '' : '<span class="read-only">View only</span>') +
       indicator() +
       (S.instructions ? button('instructions', 'Staff instructions', 'textbtn') : '') +
-      '</div></div><div class="sheet-actions"><label class="year-picker" for="fy">Financial year<select id="fy">' +
-      years
-        .map(
-          (y) =>
-            '<option value="' +
-            y +
-            '"' +
-            selected(y, fy) +
-            '>' +
-            y +
-            '–' +
-            String(y + 1).slice(-2) +
-            '</option>'
-        )
-        .join('') +
-      '</select></label>' +
-      button('export-excel', 'Download Excel', 'export-action', 'export') +
+      '</div></div><div class="sheet-actions"><details id="export-menu"><summary>' +
+      uiIcon('export') +
+      ' Export</summary><div class="export-formats">' +
+      button('export-excel', 'Excel (.xlsx)', 'quiet') +
+      button('export-pdf', 'PDF (.pdf)', 'quiet') +
+      '</div></details>' +
       '</div></div><p id="excel-ready" class="file-ready" role="status"></p>';
     const reason =
       other() && hr()
@@ -636,7 +628,9 @@
             : $('[data-row="' + S.date + '"]');
         positionDate(el, el?.hasAttribute('data-expand') ? 50 : undefined);
       });
+    updateTopYear();
     stateStatus();
+    refreshDayExtras();
     grow();
   }
   function grow() {
@@ -674,19 +668,20 @@
         '</div></div>';
     try {
       if (!data) data = await fetchMonth(employee, month);
-      if (seq !== S.seq || S.page !== 'sheet') return;
+      if (seq !== S.seq || !['sheet', 'home'].includes(S.page)) return;
       // The previous deployment supplied year choices in a separate response.
       if (!Array.isArray(data.years)) {
         data = { ...data, years: await readCalendar('years', { employee }) };
         if (seq === S.seq) cacheMonth(employee, month, data);
       }
-      if (seq !== S.seq || S.page !== 'sheet') return;
+      if (seq !== S.seq || !['sheet', 'home'].includes(S.page)) return;
       S.monthData = data;
       S.years = data.years;
       for (const e of data.entries) remember(employee, e);
+      if (S.page === 'home') return renderHome();
       renderSheet(scroll, document.activeElement === document.body ? focus : sheetFocus());
     } catch (error) {
-      if (seq !== S.seq || S.page !== 'sheet') return;
+      if (seq !== S.seq || !['sheet', 'home'].includes(S.page)) return;
       cachedMonths.delete(key);
       S.monthData = null;
       main.innerHTML =
@@ -752,43 +747,44 @@
       if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     }
   }
+  async function flushPersonEdits(predicate) {
+    const pending = () => queue.items.some(predicate);
+    if (!pending()) return;
+    const end = Date.now() + 10000;
+    while (queue.running && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 60));
+    await queue.flush(true);
+    if (pending()) throw Error('Your edits are waiting to save. Try again after they have saved.');
+  }
   async function downloadTimesheet(button) {
+    const pdf = button.dataset.action === 'export-pdf';
     if (button.disabled) return;
     const employee = S.employee,
       year = fiscal(S.date);
     button.disabled = true;
     const label = button.querySelector('.action-label');
-    label.textContent = 'Preparing Excel…';
+    const oldLabel = label.textContent;
+    label.textContent = 'Preparing file…';
     try {
-      const pending = () => queue.items.some((i) => i.employee === employee && fiscal(i.date) === year);
-      if (pending()) {
-        if (queue.running)
-          await new Promise((resolve) => {
-            const end = Date.now() + 6000;
-            const check = () =>
-              !queue.running || Date.now() >= end ? resolve() : setTimeout(check, 80);
-            check();
-          });
-        await queue.flush(true);
-        if (pending())
-          throw Error(
-            'Your edits are still waiting to save. Download the workbook after they have saved.'
-          );
-      }
-      const data = await api('exportTimesheet', { employee, year });
+      await flushPersonEdits((i) => i.employee === employee && fiscal(i.date) === year);
+      const data = await api('exportTimesheet', { employee, year, format: pdf ? 'pdf' : 'xlsx' });
       const safe = data.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim() || 'Staff';
       downloadBytes(
-        safe + ' - Timesheet FY ' + year + '-' + String(year + 1).slice(-2) + '.xlsx',
-        timesheetWorkbook_(data, fflate),
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        safe + ' - Timesheet FY ' + year + '-' + String(year + 1).slice(-2) + (pdf ? '.pdf' : '.xlsx'),
+        pdf ? Uint8Array.from(atob(data.pdf), (c) => c.charCodeAt(0)) : timesheetWorkbook_(data, fflate),
+        pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         S.page === 'sheet' && S.employee === employee && fiscal(S.date) === year
           ? $('#excel-ready')
           : null,
-        'Download the Excel file'
+        pdf ? 'Download the PDF file' : 'Download the Excel file'
       );
     } finally {
       button.disabled = false;
-      label.textContent = 'Download Excel';
+      label.textContent = oldLabel;
+      const menu = button.closest('details');
+      if (menu?.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
     }
   }
   function modal(title, html, opener = document.activeElement, kind = '') {
@@ -822,13 +818,14 @@
       .map((v) => choice('mode', v, { system: 'System', light: 'Light', dark: 'Dark' }[v], uiIcon(v)))
       .join('');
     const palettes = Object.entries(appearance_.palettes)
-      .map(([v, name]) =>
-        choice('palette', v, name, `<i class="swatches" data-swatch="${v}" aria-hidden="true"></i>`)
+      .map(
+        ([v, name]) =>
+          `<label class="palette-dot" title="${name}"><input type="radio" data-appearance="palette" name="appearance-palette" value="${v}" aria-label="${name}"><span class="swatches" data-swatch="${v}">${uiIcon('check')}</span><small>${name}</small></label>`
       )
       .join('');
     modal(
       'Appearance',
-      `<fieldset class="choose-mode"><legend>Display mode</legend><div>${modes}</div></fieldset><fieldset class="choose-palette"><legend>Colour theme</legend><div>${palettes}</div></fieldset><p class="sub" id="appearance-note"></p>`,
+      `<fieldset class="choose-mode"><legend>Display mode</legend><div>${modes}</div></fieldset><fieldset class="choose-palette"><legend>Colour theme · <span id="palette-name"></span></legend><div>${palettes}</div></fieldset><p class="sub" id="appearance-note"></p>`,
       opener,
       'appearance'
     );
@@ -883,12 +880,21 @@
   }
   async function show(page, scroll = true) {
     S.page = page;
+    if (page === 'home') {
+      if (S.employee !== S.actor.id || S.month !== S.today.slice(0, 7)) S.monthData = null;
+      S.employee = S.actor.id;
+      S.date = S.today;
+      S.month = S.today.slice(0, 7);
+      S.expanded = S.today;
+      S.reason = '';
+    }
+    updateTopYear();
     syncReminderAction();
     const seq = ++S.seq;
     const activeTab = page === 'sheet' && other() ? 'team' : page;
     for (const b of all('nav button'))
       b.setAttribute('aria-current', b.dataset.page === activeTab ? 'page' : 'false');
-    if (page === 'sheet') {
+    if (page === 'sheet' || page === 'home') {
       await loadSheet(scroll);
       return;
     }
@@ -899,14 +905,14 @@
       const asOf = S.balanceDate || S.today;
       const restoreDate = document.activeElement?.id === 'balance-date';
       $('#main').innerHTML =
-        '<div class="leave-dashboard"><h1>Leave dashboard</h1><p role="status">Loading team balances…</p></div>';
+        '<div class="leave-dashboard"><h1>Leaves dashboard</h1><p role="status">Loading team balances…</p></div>';
       let data;
       try {
         data = await api('dashboard', { date: asOf });
       } catch (error) {
         if (seq === S.seq)
           $('#main').innerHTML =
-            '<div class="leave-dashboard"><h1>Leave dashboard</h1><p role="alert">' +
+            '<div class="leave-dashboard"><h1>Leaves dashboard</h1><p role="alert">' +
             esc(error.message) +
             '</p><button data-page="dashboard">Try again</button></div>';
         return;
@@ -958,11 +964,17 @@
     const el = e.target.closest('button,a');
     if (!el) return;
     if (el.id === 'appearance-trigger') return appearanceDialog(el);
+    if (el.dataset.mailTab) return emailTab(el.dataset.mailTab);
+    if (el.hasAttribute('data-refresh-meetings'))
+      return fetchMeetings(el.closest('[data-meetings]'), true);
+    if (el.hasAttribute('data-meeting-index')) return addMeeting(el);
+    if (el.dataset.addLeave || el.dataset.removeLeave) return changeLeaveCalendar(el);
+    if (el.dataset.action === 'open-today') return show('home');
     if (el.dataset.guideJump) return document.getElementById(el.dataset.guideJump)?.focus();
     if (el.id === 'brand') {
       e.preventDefault();
       if (!S.actor) return;
-      return S.actor.hasTimesheet ? openPerson(S.actor.id) : show('dashboard');
+      return S.actor.hasTimesheet ? show('home') : show('dashboard');
     }
     if (el.dataset.page)
       return el.dataset.page === 'sheet' ? openPerson(S.actor.id) : show(el.dataset.page);
@@ -1047,7 +1059,7 @@
     if (el.id === 'close-dialog') return $('#dialog').close();
     const act = el.dataset.action;
     if (!act) return;
-    if (act === 'export-excel') return downloadTimesheet(el);
+    if (act === 'export-excel' || act === 'export-pdf') return downloadTimesheet(el);
     if (act === 'retry-sheet') return loadSheet();
     if (act === 'review') return editReview(el);
     if (act === 'instructions')
@@ -1104,6 +1116,12 @@
     paintSelection(d);
     queue.edit(S.employee, d, k, value, before, S.reason);
     const v = fields(d);
+    if (S.page === 'home' && $('#home-stats')) $('#home-stats').innerHTML = homeStats();
+    if (k === 'leave')
+      for (const slot of all('[data-calendar-leave="' + d + '"]')) {
+        slot.innerHTML = leaveCalendarButtons(d, v.leave);
+        slot.hidden = !slot.innerHTML;
+      }
     for (const o of all('[data-total="' + d + '"]')) o.textContent = duration(v) || '–';
     if (isClock(k)) {
       for (const summary of all('[data-summary="' + d + '"]')) {
@@ -1136,7 +1154,20 @@
     if (t.dataset.appearance) return appearance_.set(t.dataset.appearance, t.value);
     if (t.dataset.field) return handleField(t, true);
     if (t.id === 'fy') {
-      task = goDate(Number(t.value) === fiscal(S.today) ? S.today : t.value + '-04-01');
+      const date = Number(t.value) === fiscal(S.today) ? S.today : t.value + '-04-01';
+      if (S.page === 'dashboard' || (!S.actor.hasTimesheet && S.page !== 'sheet')) {
+        S.balanceDate = Number(t.value) === fiscal(S.today) ? S.today : Number(t.value) + 1 + '-03-31';
+        task = show('dashboard');
+      } else if (S.page === 'sheet') task = goDate(date);
+      else {
+        S.employee = S.actor.id;
+        S.monthData = null;
+        S.date = date;
+        S.expanded = date;
+        S.month = date.slice(0, 7);
+        S.reason = '';
+        task = show('sheet');
+      }
     }
     if (t.id === 'jump') task = goDate(t.value);
     if (t.id === 'balance-date' && t.value) {
@@ -1159,7 +1190,7 @@
   document.addEventListener('keydown', (e) => {
     const t = e.target;
     if (e.key === 'Enter' && t.dataset.clock) handleField(t, true);
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && t.dataset.field) {
+    if (S.page === 'sheet' && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && t.dataset.field) {
       e.preventDefault();
       const d = ISO(new Date(utc(t.dataset.date).getTime() + 86400000)),
         k = t.dataset.field;
@@ -1195,6 +1226,7 @@
     });
     Object.assign(S, {
       actor: b.actor,
+      orgYears: b.years || [],
       generation: b.generation || '',
       appUrl: b.appUrl,
       people: b.people,
@@ -1206,6 +1238,7 @@
       instructions: b.instructions,
       rules: b.rules
     });
+    anchorIndiaDay(b.today, b.serverNow || new Date().toISOString());
     if (b.calendar) cacheMonth(b.calendar.employee, b.calendar.month, b.calendar.data);
     appearance_.connect(b.actor.email);
     $('#appearance-trigger').innerHTML = uiIcon('settings');
@@ -1228,6 +1261,7 @@
     $('#account-menu').hidden = false;
     $('#tabs').hidden = false;
     $('nav button[data-page=admin]').hidden = !hr();
+    $('nav button[data-page=home]').hidden = !b.actor.hasTimesheet;
     $('nav button[data-page=sheet]').hidden = !b.actor.hasTimesheet;
     let storage,
       hasStorage = false;
@@ -1266,7 +1300,7 @@
         invalidateMonths(i.employee);
         remember(i.employee, e);
         if (
-          S.page === 'sheet' &&
+          ['home', 'sheet'].includes(S.page) &&
           S.monthData &&
           S.employee === i.employee &&
           S.month === i.date.slice(0, 7)
@@ -1334,7 +1368,7 @@
         S.expanded = d;
         S.month = d.slice(0, 7);
       }
-      return show('sheet');
+      return show((!id && !d && params.view !== 'sheet') || params.view === 'home' ? 'home' : 'sheet');
     };
     await start(params);
   }
@@ -1342,9 +1376,16 @@
   __DASHBOARD_CODE__;
   __ADMIN_CODE__;
   document.addEventListener('click', (event) => {
+    const exporting = $('#export-menu');
+    if (exporting && !event.target.closest('#export-menu')) exporting.open = false;
     if (!event.target.closest('#account-menu')) $('#account-menu').open = false;
   });
   document.addEventListener('keydown', (event) => {
+    const exporting = $('#export-menu');
+    if (event.key === 'Escape' && exporting?.open) {
+      exporting.open = false;
+      exporting.querySelector('summary').focus();
+    }
     const menu = $('#account-menu');
     if (event.key === 'Escape' && menu.open) {
       menu.open = false;

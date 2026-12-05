@@ -1,27 +1,30 @@
-const dashboardBanks = { casual: 'Casual leave', care: 'Care leave', comp: 'Comp-off' };
+const dashboardBanks = { casual: 'Casual Leave', care: 'Care Leave', comp: 'Comp-off' };
 const daysFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
 function utilisation(used, earned) {
-  return earned > 0 ? used / earned : null;
+  return earned > 0 ? used / earned : used > 0 ? Infinity : null;
 }
 function usageBar(ratio) {
   const fill = Math.max(0, Math.min(1, ratio || 0)) * 100;
-  return `<span class="usage-track" aria-hidden="true"><span style="width:${fill}%"></span></span>`;
+  const band = ratio === null ? 'none' : ratio > 1 ? 'over' : ratio >= 0.75 ? 'on-track' : 'under';
+  return `<span class="usage-track" data-usage="${band}" aria-hidden="true"><span style="width:${fill}%"></span></span>`;
 }
 function usageLabel(ratio) {
   return ratio === null
     ? '<abbr title="No days earned in this financial year">N/A</abbr>'
-    : percentFormat.format(ratio);
+    : ratio === Infinity
+      ? '<abbr title="Leave used with no days earned">Exceeded</abbr>'
+      : percentFormat.format(ratio);
 }
 function expiredCreditList(credits) {
   if (!credits.length) return '';
-  return `<section class="expired-detail"><h3>Unused credits that expired</h3><ul>${credits.map((c) => `<li><strong>${daysFormat.format(c.days)} ${c.days === 1 ? 'day' : 'days'}</strong> earned ${esc(longDate(c.date))} · expired ${esc(longDate(c.expiredOn))}</li>`).join('')}</ul></section>`;
+  return `<section class="expired-detail"><h3>Unused credits that expired</h3><table><thead><tr><th scope="col">Credit earned</th><th scope="col">Expired on</th></tr></thead><tbody>${credits.map((c) => `<tr><td><strong>${daysFormat.format(c.days)} ${c.days === 1 ? 'day' : 'days'}</strong><small>${esc(longDate(c.date))}</small></td><td>${esc(longDate(c.expiredOn))}</td></tr>`).join('')}</tbody></table></section>`;
 }
 function dashboardView(data, asOf) {
   const year = fiscal(asOf);
   const banks = Object.entries(dashboardBanks);
   const people = [...data].sort((a, b) => a.person.name.localeCompare(b.person.name, 'en-IN'));
-  const heading = `<div class="dashboard-heading"><div><h1>Leave dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
+  const heading = `<div class="dashboard-heading"><div><h1>Leaves dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
   if (!people.length)
     return `<div class="leave-dashboard">${heading}<p class="empty-balances">There are no active staff with a timesheet.</p></div>`;
   const chart = banks

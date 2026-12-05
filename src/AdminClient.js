@@ -30,7 +30,12 @@ function optionsPeople(people = S.admin.people) {
   );
 }
 function renderPersonForm(id) {
-  const p = S.admin.people.find((p) => p.id === id) || { role: 'staff', active: true, joined: S.today };
+  const p = S.admin.people.find((p) => p.id === id) || {
+    role: 'staff',
+    active: true,
+    employmentType: 'probation',
+    joined: S.today
+  };
   $('#person-form').innerHTML =
     af('Name', 'name', p.name) +
     af('Workspace email', 'email', p.email, 'email') +
@@ -47,16 +52,36 @@ function renderPersonForm(id) {
     ['staff', 'hr', 'owner']
       .map((r) => '<option' + selected(r, p.role) + '>' + r + '</option>')
       .join('') +
-    '</select></label><label class="field">Status<select name="active"><option value="yes"' +
-    selected(true, p.active) +
-    '>Active</option><option value="no"' +
-    selected(false, p.active) +
-    '>Inactive</option></select></label>' +
+    '</select></label><label class="field">Employee type<select name="employmentType">' +
+    ['active', 'probation', 'inactive']
+      .map(
+        (t) =>
+          '<option value="' +
+          t +
+          '"' +
+          selected(t, p.employmentType) +
+          '>' +
+          t[0].toUpperCase() +
+          t.slice(1) +
+          '</option>'
+      )
+      .join('') +
+    '</select></label>' +
+    af('First day after probation', 'probationEnd', p.casualFrom || '', 'date') +
     '<label><input type="checkbox" name="hasTimesheet" ' +
     (p.hasTimesheet !== false ? 'checked' : '') +
     '> Include in employee timesheets and leave balances</label>' +
     af('Leaving date', 'ended', p.ended, 'date') +
     adButton('person', 'Apply staff change');
+  personDates();
+}
+function personDates() {
+  const type = $('#person-form [name=employmentType]').value;
+  for (const [key, visible] of [
+    ['probationEnd', type === 'probation'],
+    ['ended', type === 'inactive']
+  ])
+    $('#person-form [name=' + key + ']').closest('label').hidden = !visible;
 }
 const hrGroups = [
   [
@@ -70,6 +95,7 @@ const hrGroups = [
     'Calendar',
     [
       ['year', 'Financial year'],
+      ['leave-calendar', 'HR Leave calendar'],
       ['rules', 'Leave rules']
     ]
   ],
@@ -158,6 +184,10 @@ function renderAdmin() {
       opts +
       '</select></label><div id="person-form" class="adminform"></div>',
     year: '<div id="year-form"></div>',
+    'leave-calendar':
+      '<p class="sub">Staff can add their recorded leave to this shared Google Calendar. Give the People Team permission to make changes to events.</p>' +
+      af('Google Calendar ID', 'leaveCalendar', a.leaveCalendar) +
+      adButton('calendar-settings', 'Save calendar'),
     rules:
       '<div class="adminform" id="policy-form">' +
       af('Effective from', 'from', S.today, 'date') +
@@ -197,29 +227,7 @@ function renderAdmin() {
       '<button type="button" data-admin="inspect-ledger">View credits and bookings</button>' +
       adButton('finance', 'Apply correction') +
       '<div class="wide" id="ledger-result"></div></div>',
-    mail:
-      '<div class="admin-table" role="region" aria-label="Email delivery records" tabindex="0"><table class="simple"><thead><tr><th scope="col">Email</th><th scope="col">Staff member</th><th scope="col">State</th><th scope="col">Action</th></tr></thead><tbody>' +
-      a.mail
-        .map(
-          (m) =>
-            '<tr><td>' +
-            esc(m.kind) +
-            '</td><td>' +
-            esc(a.people.find((p) => p.id === m.employee)?.name || m.employee) +
-            '</td><td>' +
-            esc(m.state) +
-            '</td><td>' +
-            (['failed', 'uncertain'].includes(m.state)
-              ? '<button data-admin="retry" data-id="' +
-                esc(m.id) +
-                '" data-uncertain="' +
-                (m.state === 'uncertain') +
-                '">Review delivery</button>'
-              : '') +
-            '</td></tr>'
-        )
-        .join('') +
-      '</tbody></table></div>',
+    mail: emailWorkspace(),
     history: '<button data-admin="history">Show recent changes</button><div id="history"></div>',
     backup:
       '<p>' +
@@ -258,6 +266,9 @@ function renderAdmin() {
     .join('');
   $('#main').innerHTML =
     `<div class="hr-page"><h1>HR and operations</h1><div class="hr-layout"><aside class="hr-sidebar" aria-label="HR sections">${links}</aside><div class="field hr-mobile-switch"><label for="hr-sections">HR section</label><select id="hr-sections">${options}</select></div><div class="hr-content">${content}</div></div></div>`;
+  S.mailHistory = a.mail.slice(0, 30);
+  S.mailCursor = a.mail.length > 30 ? { created: a.mail[29].date, id: a.mail[29].id } : null;
+  emailTab(S.mailTab || 'send');
   renderPersonForm('');
   financeFields();
   renderYearForm();
@@ -407,6 +418,7 @@ async function showSourcePage(page) {
     '</tbody></table></div>';
 }
 document.addEventListener('change', (e) => {
+  if (e.target.matches('#person-form [name=employmentType]')) personDates();
   if (e.target.matches('#finance-form [name=kind]')) financeFields();
 });
 function formValues(id) {
@@ -450,6 +462,14 @@ async function adminClick(el) {
   el.disabled = true;
   try {
     const action = el.dataset.admin;
+    if (action === 'calendar-settings') {
+      const calendar = $('#hr-leave-calendar [name=leaveCalendar]').value;
+      const result = await api('setLeaveCalendar', { calendar, base: S.admin.leaveCalendar });
+      S.admin.leaveCalendar = result.calendar;
+      announce('HR Leave calendar saved');
+      return;
+    }
+    if (action.startsWith('mail-')) return await emailCommand(action, el);
     if (action.startsWith('backup-')) return await backupAction(action, el);
     if (action === 'add-holiday') {
       $('#holiday-rows').insertAdjacentHTML('beforeend', holidayRow());
@@ -493,7 +513,7 @@ async function adminClick(el) {
       await api('person', {
         request: uid(),
         base: old?.revision || 0,
-        person: { ...f, id, active: f.active === 'yes' }
+        person: { ...f, id }
       });
       S.people = (await api('bootstrap')).people;
     } else if (action === 'policy') {

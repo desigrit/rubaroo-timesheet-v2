@@ -10,7 +10,8 @@ test('staff download a colleague’s selected financial year as an Excel workboo
   const app = page.frameLocator('iframe[title="Timesheet"]');
   await expect(app.getByText('View only', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
-  await app.getByRole('button', { name: 'Download Excel' }).click();
+  await app.locator('#export-menu summary').click();
+  await app.getByRole('button', { name: 'Excel (.xlsx)' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('Workshop Coordinator - Timesheet FY 2026-27.xlsx');
   const target = info.outputPath('staff-workbook.xlsx');

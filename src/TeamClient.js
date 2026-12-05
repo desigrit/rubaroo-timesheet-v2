@@ -18,7 +18,7 @@ function renderDirectory() {
     const rows = people
       .map((p) => {
         const cells = [
-          [p.supervisor, p.supervisorEmail],
+          [p.supervisor],
           [p.mentor],
           [p.joined && longDate(p.joined)],
           [annual(p.birthday)],

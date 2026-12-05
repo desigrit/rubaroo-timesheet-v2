@@ -180,11 +180,14 @@ test('all themes keep calendar, dashboard, team and HR controls readable', async
   for (const [theme, palette] of [
     ['Rubaroo', 'rubaroo'],
     ['Gulmohar', 'gulmohar'],
-    ['Jamun', 'jamun']
+    ['Jamun', 'jamun'],
+    ['Pride', 'pride'],
+    ['Monsoon', 'monsoon'],
+    ['Marigold', 'marigold']
   ]) {
     for (const mode of ['Light', 'Dark']) {
       await settings.click();
-      await dialog.getByText(theme, { exact: true }).click();
+      await dialog.getByRole('radio', { name: theme, exact: true }).check();
       await dialog.getByText(mode, { exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('data-palette', palette);
       await expect(page.locator('html')).toHaveAttribute('data-tone', mode.toLowerCase());
@@ -195,7 +198,7 @@ test('all themes keep calendar, dashboard, team and HR controls readable', async
   }
   for (const [tab, target, selector] of [
     ['Team', 'Team', '.section-intro'],
-    ['Dashboard', 'Leave dashboard', '.usage-intro p'],
+    ['Leaves dashboard', 'Leaves dashboard', '.usage-intro p'],
     ['HR', 'HR and operations', '.hr-group [aria-current=true]']
   ]) {
     await page.getByRole('button', { name: tab, exact: true }).click();

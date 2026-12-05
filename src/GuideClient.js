@@ -80,8 +80,8 @@ function renderInstructions() {
       ],
       steps: [
         'On the date you take leave, choose the leave type and a full or half day. You enter your own leave. HR can correct a past booking.',
-        `The annual allowances are ${p.casualAnnual} days of casual leave and ${p.careAnnual} days of care leave. Casual leave starts after ${p.probationMonths} months of probation.`,
-        'Plan a single day of casual leave or comp-off at least three working days ahead. Allow six working days for two consecutive comp-off days. Agree longer absences with HR. For emergency care leave, tell your supervisor as soon as you can.'
+        `The annual allowances are ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave. Casual Leave starts after ${p.probationMonths} months of probation. Other leave types are available during probation. HR reviews excess leave monthly during this period.`,
+        'Plan a single day of Casual Leave or comp-off at least three working days ahead. Allow six working days for two consecutive comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor as soon as you can.'
       ]
     },
     {

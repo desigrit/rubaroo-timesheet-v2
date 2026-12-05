@@ -6,12 +6,6 @@ test('staff download a colleague’s selected financial year as an Excel workboo
   page
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/test-embed', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{margin:0}iframe{width:100%;height:100vh;border:0}</style><iframe title="Timesheet" sandbox="allow-downloads allow-scripts allow-same-origin allow-forms" src="http://127.0.0.1:4173/?as=staff-two&amp;employee=staff-one&amp;date=2026-12-01"></iframe>'
-    })
-  );
   await page.goto('http://127.0.0.1:4174/test-embed');
   const app = page.frameLocator('iframe[title="Timesheet"]');
   await expect(app.getByText('View only', { exact: true })).toBeVisible();

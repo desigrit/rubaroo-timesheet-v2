@@ -678,10 +678,11 @@
       if (!data) data = await fetchMonth(employee, month);
       if (seq !== S.seq || S.page !== 'sheet') return;
       // The previous deployment supplied year choices in a separate response.
-      if (!Array.isArray(data.years))
+      if (!Array.isArray(data.years)) {
         data = { ...data, years: await readCalendar('years', { employee }) };
+        if (seq === S.seq) cacheMonth(employee, month, data);
+      }
       if (seq !== S.seq || S.page !== 'sheet') return;
-      if (data !== cached?.data) cacheMonth(employee, month, data);
       S.monthData = data;
       S.years = data.years;
       for (const e of data.entries) remember(employee, e);
@@ -844,6 +845,7 @@
     if (page === 'team') return renderDirectory();
     if (page === 'instructions') return renderInstructions();
     if (page === 'dashboard') {
+      if (S.actor.hasTimesheet === false) warmTeamCalendar();
       const asOf = S.balanceDate || S.today;
       const restoreDate = document.activeElement?.id === 'balance-date';
       $('#main').innerHTML =

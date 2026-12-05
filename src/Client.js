@@ -97,6 +97,23 @@
     }
     return response.result;
   }
+  async function readCalendar(method, params) {
+    // Google can complete an execution without delivering its callback to the page.
+    let retryTimer, deadline;
+    const recovery = new Promise((resolve, reject) => {
+      retryTimer = setTimeout(() => api(method, params).then(resolve, reject), 8000);
+      deadline = setTimeout(
+        () => reject(new Error('The calendar took too long to open. Please try again.')),
+        20000
+      );
+    });
+    try {
+      return await Promise.race([api(method, params), recovery]);
+    } finally {
+      clearTimeout(retryTimer);
+      clearTimeout(deadline);
+    }
+  }
   const ident = (employee, date) => employee + '~' + date,
     person = () => S.people.find((p) => p.id === S.employee);
   const hr = () => S.actor && ['hr', 'owner'].includes(S.actor.role),
@@ -588,25 +605,27 @@
     if (!data && !S.monthData)
       main.innerHTML = '<h1>Timesheet</h1><p role="status">Opening the calendar…</p>';
     try {
-      if (!data) {
-        data = await api('month', { employee, month });
-        if (seq === S.seq) cacheMonth(employee, month, data);
-      }
+      if (!data) data = await readCalendar('month', { employee, month });
+      if (seq !== S.seq || S.page !== 'sheet') return;
+      // The previous deployment supplied year choices in a separate response.
+      if (!Array.isArray(data.years))
+        data = { ...data, years: await readCalendar('years', { employee }) };
+      if (seq !== S.seq || S.page !== 'sheet') return;
+      if (data !== cached?.data) cacheMonth(employee, month, data);
+      S.monthData = data;
+      S.years = data.years;
+      for (const e of data.entries) remember(employee, e);
+      renderSheet(scroll, document.activeElement === document.body ? focus : sheetFocus());
     } catch (error) {
+      if (seq !== S.seq || S.page !== 'sheet') return;
       cachedMonths.delete(key);
-      if (seq === S.seq)
-        main.innerHTML =
-          '<h1>Timesheet</h1><p role="alert">' +
-          esc(error.message) +
-          '</p>' +
-          button('retry-sheet', 'Try again');
-      return;
+      S.monthData = null;
+      main.innerHTML =
+        '<h1>Timesheet</h1><p role="alert">' +
+        esc(error.message) +
+        '</p>' +
+        button('retry-sheet', 'Try again');
     }
-    if (seq !== S.seq || S.page !== 'sheet') return;
-    S.monthData = data;
-    S.years = data.years;
-    for (const e of data.entries) remember(employee, e);
-    renderSheet(scroll, document.activeElement === document.body ? focus : sheetFocus());
   }
   async function goDate(d, scroll = true) {
     if (!/^\d{4}-\d\d-\d\d$/.test(d)) return;
@@ -989,7 +1008,7 @@
   async function setup() {
     const route = window.google?.script?.run ? document.body.dataset.launchRoute : location.search;
     const params = Object.fromEntries(new URLSearchParams(route));
-    const b = await api('bootstrap', {
+    const b = await readCalendar('bootstrap', {
       calendar: true,
       employee: params.employee || '',
       date: params.date || '',

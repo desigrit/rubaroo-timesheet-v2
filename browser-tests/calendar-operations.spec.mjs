@@ -1,6 +1,72 @@
 import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
+test('a missing month callback recovers once and accepts the previous year-list format', async ({
+  page
+}) => {
+  let months = 0,
+    years = 0,
+    releaseFirst;
+  const hold = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  await page.route('**/api', async (route) => {
+    const { method } = route.request().postDataJSON();
+    if (method === 'years') years++;
+    if (method !== 'month') return route.continue();
+    months++;
+    if (months === 1) {
+      await hold;
+      return route.abort();
+    }
+    const response = await route.fetch();
+    const payload = await response.json();
+    delete payload.result.years;
+    await route.fulfill({ json: payload });
+  });
+  await page.goto('/?as=staff-one');
+  await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
+  await page.clock.install();
+  try {
+    await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect.poll(() => months).toBe(1);
+    await page.clock.fastForward(8100);
+    await expect(page.getByRole('heading', { name: 'November 2026' })).toBeVisible();
+    expect(months).toBe(2);
+    expect(years).toBe(1);
+  } finally {
+    releaseFirst();
+  }
+});
+
+test('a calendar with two missing replies offers a working retry', async ({ page }) => {
+  let attempts = 0,
+    release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api', async (route) => {
+    if (route.request().postDataJSON().method !== 'month' || ++attempts > 2) return route.continue();
+    await held;
+    await route.abort();
+  });
+  await page.goto('/?as=staff-two');
+  await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
+  await page.clock.install();
+  try {
+    await page.getByRole('button', { name: 'Next month' }).click();
+    await expect.poll(() => attempts).toBe(1);
+    await page.clock.fastForward(8100);
+    await expect.poll(() => attempts).toBe(2);
+    await page.clock.fastForward(12100);
+    await expect(page.getByRole('alert')).toContainText('too long');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'January 2027' })).toBeVisible();
+  } finally {
+    release();
+  }
+});
+
 test('first calendar uses one request, a revisited month is immediate, leave tags follow selection and the instructions open', async ({
   page
 }) => {

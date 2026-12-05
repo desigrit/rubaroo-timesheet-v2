@@ -16,7 +16,7 @@ npm test
 npm run dev
 ```
 
-Open http://127.0.0.1:4173 on your development machine. The sample staff calendar is at /?as=staff-one and the HR view at /?as=hr-team. Development accounts exist only in the loopback development server. To run the isolated browser suite, use npm ci, install Playwright Chromium, then run npm run test:browser.
+Open http://127.0.0.1:4173 on your development machine. Open `/?as=staff-one` for staff Home, `/?as=staff-one&view=sheet` for My timesheet or `/?as=hr-team&view=admin` for HR. Development accounts exist only in the loopback development server. To run the isolated browser suite, use npm ci, install Playwright Chromium, then run npm run test:browser.
 
 ## Set up the Workspace deployment
 
@@ -35,7 +35,7 @@ The command-line deployment accepts owner-authorized Google OAuth credentials th
 
 Enable the Google Calendar API on the existing unbilled project. Under Google Auth Platform, create an internal web application client. Register the exact deployed APP_URL ending in /exec as its authorised redirect URI. Save the client ID and secret in the Apps Script properties CALENDAR_CLIENT_ID and CALENDAR_CLIENT_SECRET. Each person connects their primary calendar from the Day Editor and can add individual meeting titles to their own activities. The account-bound refresh grants are stored in script properties.
 
-In **HR → HR Leave calendar**, set the shared Google Calendar ID. Its owner must grant the deploying People Team account permission to make changes to events. Staff can add, update or remove a saved leave entry. Shared events show the staff name and whether it is a half day. Calendar reminders and email invitations are separate from timesheet emails.
+In **HR → HR Leave calendar**, set the shared Google Calendar ID. Its owner must grant the deploying People Team account permission to make changes to events. Staff can add, update or remove a saved leave entry. To check the connection, run `verifyTimesheetCalendar` as the owner. It reports the shared calendar access role. Shared events show the staff name and whether it is a half day. Calendar reminders and email invitations are separate from timesheet emails.
 
 ## Timesheets and access
 
@@ -43,7 +43,7 @@ Open the account menu at the top of the timesheet to see the signed-in Workspace
 
 The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
 
-Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on the dashboard. An owner can enable a personal timesheet for that account in Staff and access. An archived employee loses access and their previous records remain available to HR.
+Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on Leaves dashboard. If an owner enables a personal timesheet for it in Staff and access, it opens on Home. An archived employee loses access and their previous records remain available to HR.
 
 Open **Leaves dashboard** to compare Casual Leave, Care Leave and comp-off for any date. The team bars show total days used divided by total days earned in the Indian financial year. Expand **Expired comp-off** for unused amounts and open a person's details for earning and expiry dates. Staff balances include valid carry-forward credits and corrections. On phones, choose a leave type above the staff table. Add `?view=dashboard` to the deployment URL to link straight to this view.
 
@@ -59,7 +59,7 @@ Care Leave accrues monthly from joining. Casual Leave accrues after probation. H
 
 A booking uses the oldest eligible comp-off credits on the leave date. Credits retain their original 60-day window across 1 April. New earnings settle earlier shortfalls before becoming available. A correction to a full day restores the exact unused part of the original credits. HR can adjust balances and correct credit or settlement allocations. The ledger, entries, audit records and notification request are committed together.
 
-Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. On the first of the month, each active staff member receives their dated balances with replies directed to HR. In HR, open **Email delivery** to send welcome, summary or annual opening emails to selected staff or everyone. Automation sets the joining delay, monthly day, April day and India time. Email bodies supports personalised welcome and summary messages. History shows each delivery and its status. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
+Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. By default, monthly balances are queued for active staff from 9 am IST on the first of each month. HR can change or disable the schedule in Automation. Replies go to HR. In HR, open **Email delivery** to send welcome, summary or annual opening emails to selected staff or everyone. Automation sets the joining delay, monthly day, April day and India time. Under Email bodies, HR can personalise the welcome and summary messages. History shows each delivery and its status. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
 
 ## Export a timesheet
 

@@ -237,3 +237,23 @@ function hrCalendarEvent_(ctx, actor, p, date, policy, remove) {
   ]);
   return { link: record?.link || '', leave: record?.leave || '' };
 }
+function verifyTimesheetCalendar() {
+  const ctx = ownerContext_();
+  const calendar = ctx.db.get('config/policy').value.leaveCalendar || HR_LEAVE_CALENDAR_;
+  const client = calendarClient_();
+  const r = calendarJson_(
+    'https://www.googleapis.com/calendar/v3/calendars/' +
+      encodeURIComponent(calendar) +
+      '/events?maxResults=1&fields=accessRole',
+    { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }
+  );
+  const role = r.data.accessRole || 'unavailable';
+  const result = {
+    meetingClientConfigured: !!(client.id && client.secret),
+    hrCalendarRole: role,
+    canAddLeave: ['writer', 'owner'].includes(role),
+    status: r.status
+  };
+  console.log(JSON.stringify(result));
+  return result;
+}

@@ -234,9 +234,12 @@
     const bank = (value || '').split(':')[0];
     return ['comp', 'care', 'casual'].includes(bank) ? bank : bank ? 'custom' : 'none';
   }
-  function leaveChip(d, v) {
+  function leaveChip(d, v, compact = false) {
     if (!v) return '';
-    return `<span class="leave-chip" data-leave-tone="${leaveTone(v)}">${esc((typesOn(d)[v.split(':')[0]] || v) + (v.endsWith(':1') ? ' · half day' : ''))}</span>`;
+    const name = typesOn(d)[v.split(':')[0]] || v,
+      half = v.endsWith(':1'),
+      full = name + (half ? ' · half day' : '');
+    return `<span class="leave-chip" data-leave-tone="${leaveTone(v)}" title="${esc(full)}" aria-label="${esc(full)}">${esc(compact && half ? '½ ' + name : full)}</span>`;
   }
   function control(d, k, v, full = false) {
     const common =
@@ -276,7 +279,7 @@
         (draft !== undefined && readClock_(draft) === null ? ' aria-invalid="true"' : '') +
         common +
         ' placeholder="' +
-        (full ? example : '') +
+        (full ? (k === 'checkIn' ? 'Start time' : 'End time') : '') +
         '" title="India time, for example ' +
         example +
         '" value="' +
@@ -349,8 +352,14 @@
       labelControl('Check-out', control(d, 'checkOut', v.checkOut, true)) +
       calc +
       '</div>' +
+      '<div>' +
       labelControl('Leave', control(d, 'leave', v.leave)) +
+      leaveCalendarSlot(d, v.leave) +
+      '</div>' +
+      '<div>' +
       labelControl('Activity description', control(d, 'activities', v.activities, true)) +
+      meetingSlot(d) +
+      '</div>' +
       '<div><div class="banknums"><span><small>Comp-off earned</small><b data-earned="' +
       d +
       '">' +
@@ -367,7 +376,6 @@
       '">' +
       traceNotes(d) +
       '</div>' +
-      dayExtras(d, v) +
       (S.monthData.labels[d] ? '<p class="daylabel">' + esc(S.monthData.labels[d]) + '</p>' : '')
     );
   }
@@ -447,7 +455,7 @@
       isToday = d === S.today,
       expanded = d === S.expanded,
       summary = mobileSummary(d, v);
-    return `<button type="button" class="mobile-row" data-expand="${d}" aria-expanded="${expanded}"${isToday ? ' aria-current="date"' : ''}><time class="row-date" datetime="${d}"><strong>${short(d)}</strong><span>${isToday ? 'Today · ' : ''}${weekday(d)}</span></time><span class="day-meta"><span data-row-leave="${d}">${leaveChip(d, v.leave)}</span><span data-row-credit="${d}">${creditChip(d)}</span><span class="row-summary" data-summary="${d}" title="${esc(summary)}">${esc(summary)}</span></span></button>${expanded ? '<div class="mobile-form">' + dayForm(d) + '</div>' : ''}`;
+    return `<button type="button" class="mobile-row" data-expand="${d}" aria-expanded="${expanded}"${isToday ? ' aria-current="date"' : ''}><time class="row-date" datetime="${d}"><strong>${short(d)}</strong><span>${isToday ? 'Today · ' : ''}${weekday(d)}</span></time><span class="day-meta"><span data-row-leave="${d}">${leaveChip(d, v.leave, true)}</span><span data-row-credit="${d}">${creditChip(d)}</span><span class="row-summary" data-summary="${d}" title="${esc(summary)}">${esc(summary)}</span></span></button>${expanded ? '<div class="mobile-form">' + dayForm(d) + '</div>' : ''}`;
   }
   function positionDate(row, desiredTop) {
     const list = row?.closest('.mobile-list, .dates, .scroll');
@@ -703,6 +711,7 @@
     else renderSheet(scroll);
   }
   function paintSelection(d) {
+    if (S.page === 'home') return;
     S.date = d;
     const j = $('#jump');
     if (j && j.value !== d) {
@@ -1087,7 +1096,7 @@
   function handleField(el, finished = false) {
     const d = el.dataset.date,
       k = el.dataset.field;
-    if (!k || !editable()) return;
+    if (!k || !editable() || (S.page === 'home' && d !== S.date)) return;
     let value = el.value;
     if (el.dataset.clock) {
       value = readClock_(value);
@@ -1109,7 +1118,7 @@
     }
     if (k === 'leave') {
       el.dataset.leaveTone = leaveTone(value);
-      for (const chip of all('[data-row-leave="' + d + '"]')) chip.innerHTML = leaveChip(d, value);
+      for (const chip of all('[data-row-leave="' + d + '"]')) chip.innerHTML = leaveChip(d, value, true);
     }
     const before = fields(d)[k];
     if (before === value) return;
@@ -1316,7 +1325,7 @@
           const v = fields(i.date);
           for (const x of all('[data-row-credit]')) x.innerHTML = creditChip(x.dataset.rowCredit);
           const chip = $('[data-row-leave="' + i.date + '"]');
-          if (chip) chip.innerHTML = leaveChip(i.date, v.leave);
+          if (chip) chip.innerHTML = leaveChip(i.date, v.leave, true);
           const summary = $('.row-summary[data-summary="' + i.date + '"]');
           if (summary) summary.textContent = summary.title = mobileSummary(i.date, v);
           for (const el of all('[data-date="' + i.date + '"][data-field]'))

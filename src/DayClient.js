@@ -45,7 +45,10 @@ function rollHome() {
       const alert = $('#home-rollover');
       alert.hidden = false;
       alert.innerHTML = `Today is ${esc(longDate(now))} in India. This entry is for ${esc(longDate(S.date))}. ${button('open-today', 'Open today', 'quiet')}`;
-    } else show('home', false).catch(onError);
+    } else {
+      $('#main').innerHTML = '<h1>Home</h1><p role="status">Opening ' + esc(longDate(now)) + '…</p>';
+      show('home', false).catch(onError);
+    }
     return true;
   }
   if (S.page === 'sheet' && S.monthData)
@@ -79,18 +82,24 @@ function renderHome() {
   $('#main').innerHTML =
     `<div class="home-page"><div class="home-intro"><div><p class="home-person">${esc(S.actor.name)}</p><h1>Home</h1></div>
     <button type="button" data-page="sheet" class="quiet">${uiIcon('sheet')} My timesheet</button></div>
-    <section class="home-entry"><div class="home-entry-head"><div><span class="home-zone">India Standard Time</span><h2><time id="home-date" datetime="${S.date}">${esc(longDate(S.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</time></h2></div><div>${indicator()}</div></div>
+    <section class="home-entry"><div class="home-entry-head"><div><span class="home-zone">India Standard Time</span><h2><time id="home-date" datetime="${S.date}">${esc(weekday(S.date) + ', ' + longDate(S.date, { day: 'numeric', month: 'long', year: 'numeric' }))}</time></h2></div><div>${indicator()}</div></div>
     <p role="status" id="home-rollover" hidden></p>${dayForm(S.date)}</section>
     <section class="home-stats"><h2>${esc(monthName(S.month + '-01'))} so far</h2><dl id="home-stats">${homeStats()}</dl></section></div>`;
   stateStatus();
   updateTopYear();
   refreshDayExtras();
 }
-function dayExtras(d, v) {
+function meetingSlot(d) {
+  return editable() && S.employee === S.actor.id
+    ? '<div data-meetings="' +
+        d +
+        '" class="meeting-suggestions" aria-label="Your calendar meetings"></div>'
+    : '';
+}
+function leaveCalendarSlot(d, leave) {
   if (!editable()) return '';
-  const entry = S.entries.get(ident(S.employee, d));
-  return `<div class="day-extras" data-extras="${d}">${S.employee === S.actor.id ? `<div data-meetings="${d}" class="meeting-suggestions" aria-label="Your calendar meetings"></div>` : ''}
-    <div data-calendar-leave="${d}" ${v.leave || entry?.calendarEvent ? '' : 'hidden'}>${leaveCalendarButtons(d, v.leave)}</div></div>`;
+  const buttons = leaveCalendarButtons(d, leave);
+  return '<div data-calendar-leave="' + d + '" ' + (buttons ? '' : 'hidden') + '>' + buttons + '</div>';
 }
 function leaveCalendarButtons(d, leave) {
   const saved = S.entries.get(ident(S.employee, d))?.calendarEvent;
@@ -115,7 +124,7 @@ function drawMeetings(el, d, result) {
   if (result.state === 'connect') {
     el.innerHTML =
       title +
-      `<a data-calendar-connect target="_blank" rel="noopener" href="${esc(result.url)}">Connect Google Calendar</a>`;
+      `<a data-calendar-connect data-issued="${Date.now()}" target="_blank" rel="noopener" href="${esc(result.url)}">Connect Google Calendar</a>`;
     return;
   }
   if (result.state === 'unavailable') {
@@ -243,5 +252,25 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') resumePersonalDay();
 });
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-calendar-connect]')) S.calendarConnecting = true;
+  const link = e.target.closest('[data-calendar-connect]');
+  if (!link) return;
+  S.calendarConnecting = true;
+  if (Date.now() - Number(link.dataset.issued) < 7 * 60000) return;
+  e.preventDefault();
+  const popup = window.open('about:blank', '_blank');
+  if (popup) popup.opener = null;
+  const slot = link.closest('[data-meetings]');
+  fetchMeetings(slot, true)
+    .then(() => {
+      const url = slot.querySelector('[data-calendar-connect]')?.href;
+      if (popup && url) popup.location.replace(url);
+      else {
+        popup?.close();
+        if (url) announce('Your connection link is ready. Select Connect Google Calendar.');
+      }
+    })
+    .catch((e) => {
+      popup?.close();
+      onError(e);
+    });
 });

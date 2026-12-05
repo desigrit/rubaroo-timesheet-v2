@@ -56,7 +56,7 @@ test('HR downloads a backup, uploads it, reviews verification, and explicitly re
   await expect(confirm).toBeVisible();
   await confirm.click();
   await page.getByRole('link', { name: 'Open restored timesheet' }).click();
-  await expect(page.getByRole('heading', { name: 'My timesheet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   await page.goto(base + '?as=staff-one&date=2026-12-01');
   await expect(page.locator('.sheet [data-date="2026-12-01"][data-field="activities"]')).toContainText(
     'Planned the December programme.'

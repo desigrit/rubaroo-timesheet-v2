@@ -136,6 +136,10 @@ test('the compact calendar keeps India today marked and shows leave and actual e
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const clipped = await row.locator('.leave-chip').evaluate((el) => getComputedStyle(el).textOverflow);
     expect(clipped).toBe('ellipsis');
+    if (width === 390)
+      expect(await row.locator('.earned-chip').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true
+      );
     if (width === 320)
       expect(await row.locator('.row-summary').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
         true

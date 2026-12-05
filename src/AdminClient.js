@@ -1,4 +1,8 @@
+function hrDate(name, value = '', extra = '') {
+  return `<span class="date-picker hr-date"><input type="date" name="${name}" value="${esc(value)}" ${extra}><time aria-hidden="true">${value ? esc(longDate(value)) : 'Choose date'}</time></span>`;
+}
 function af(label, name, value = '', type = 'text', extra = '') {
+  if (type === 'date') return `<label class="field">${esc(label)}${hrDate(name, value, extra)}</label>`;
   return (
     '<label class="field">' +
     esc(label) +
@@ -97,24 +101,51 @@ function selectHrSection(id, focus = false) {
   for (const b of all('[data-hr-section]'))
     b.setAttribute('aria-current', b.dataset.hrSection === id ? 'true' : 'false');
   $('#hr-sections').value = id;
+  syncReminderAction();
   if (focus) $('#hr-' + id + ' h2')?.focus();
 }
 function holidayRow(date = '', name = '') {
-  return `<div class="holiday-row"><label class="field">Date<input type="date" name="holiday-date" min="${S.hrYear}-04-01" max="${S.hrYear + 1}-03-31" required value="${esc(date)}"></label><label class="field">Holiday name<input name="holiday-name" maxlength="100" required value="${esc(name)}" placeholder="Holiday name"></label><button type="button" data-admin="remove-holiday" aria-label="Remove ${esc(name || 'holiday')}" title="Remove holiday">×</button></div>`;
+  const dateControl = hrDate(
+    'holiday-date',
+    date,
+    `min="${S.hrYear}-04-01" max="${S.hrYear + 1}-03-31" required`
+  );
+  return `<div class="holiday-row"><label class="field">Date${dateControl}</label><label class="field">Holiday name<input name="holiday-name" maxlength="100" required value="${esc(name)}" placeholder="Holiday name"></label><button type="button" data-admin="remove-holiday" aria-label="Remove ${esc(name || 'holiday')}" title="Remove holiday">×</button></div>`;
+}
+function readHolidayRows() {
+  return all('.holiday-row').map((row) => ({
+    date: $('[name=holiday-date]', row).value,
+    name: $('[name=holiday-name]', row).value
+  }));
+}
+function syncReminderAction() {
+  const action = $('#year-reminder [data-action=review-fy]');
+  if (action)
+    action.hidden = S.page === 'admin' && S.hrSection === 'year' && S.hrYear === S.yearReminder?.year;
+}
+function switchHrYear(year) {
+  if (S.hrYear !== year && $('#year-form') && S.hrYear) {
+    S.holidayDrafts ||= {};
+    S.holidayDrafts[S.hrYear] = readHolidayRows();
+  }
+  S.hrYear = year;
+  renderYearForm();
 }
 function renderYearForm() {
   const current = fiscal(S.today);
   const fy = S.hrYear || S.yearReminder?.year || current;
   S.hrYear = fy;
   const settings = S.admin.settings;
-  const rows = Object.entries(settings.holidays)
+  const saved = Object.entries(settings.holidays)
     .filter(([date]) => fiscal(date) === fy)
     .sort(([a], [b]) => a.localeCompare(b));
   const decision = settings.financialYears?.[fy]?.state;
+  const rows = S.holidayDrafts?.[fy]?.map((r) => [r.date, r.name]) || saved;
+  syncReminderAction();
   const state =
     decision === 'confirmed' ? 'Holidays reviewed' : fy <= current ? 'Calendar open' : 'Awaiting review';
   $('#year-form').innerHTML =
-    `<div class="year-identity"><label class="field">Calendar<select id="hr-year">${[current, current + 1].map((y) => '<option value="' + y + '"' + selected(y, fy) + '>' + fyLabel(y) + '</option>').join('')}</select></label><span class="year-state">${state}</span></div><p class="year-period">1 April ${fy} to 31 March ${fy + 1}</p><div class="year-holidays"><h3>Holidays</h3><p>Enter the dates Rubaroo will observe this year. You can add more later.</p><div id="holiday-rows">${rows.map(([d, n]) => holidayRow(d, n)).join('')}</div><p id="no-holidays" ${rows.length ? 'hidden' : ''}>No holidays entered for this year.</p><button type="button" data-admin="add-holiday">Add holiday</button></div><div class="hr-footer"><button type="button" data-admin="confirm-year" class="primary">${decision === 'confirmed' ? 'Update holidays' : 'Confirm financial year'}</button></div>`;
+    `<div class="year-identity"><label class="field">Calendar<select id="hr-year">${[current, current + 1].map((y) => '<option value="' + y + '"' + selected(y, fy) + '>' + fyLabel(y) + '</option>').join('')}</select></label><span class="year-state" data-state="${decision === 'confirmed' ? 'confirmed' : fy <= current ? 'open' : 'pending'}">${state}</span></div><p class="year-period">1 April ${fy} to 31 March ${fy + 1}</p><div class="year-holidays"><h3>Holidays</h3><p>Enter the dates Rubaroo will observe this year. You can add more later.</p><div id="holiday-rows">${rows.map(([d, n]) => holidayRow(d, n)).join('')}</div><p id="no-holidays" ${rows.length ? 'hidden' : ''}>No holidays entered for this year.</p><button type="button" data-admin="add-holiday">Add holiday</button></div><div class="hr-footer"><button type="button" data-admin="confirm-year" class="primary">${decision === 'confirmed' ? 'Update holidays' : 'Confirm financial year'}</button></div>`;
 }
 function renderAdmin() {
   const a = S.admin,
@@ -220,7 +251,7 @@ function renderAdmin() {
     )
     .join('');
   $('#main').innerHTML =
-    `<div class="hr-page"><h1>HR and operations</h1><div class="hr-layout"><aside class="hr-sidebar" aria-label="HR sections">${links}</aside><label class="field hr-mobile-switch">HR section<select id="hr-sections">${options}</select></label><div class="hr-content">${content}</div></div></div>`;
+    `<div class="hr-page"><h1>HR and operations</h1><div class="hr-layout"><aside class="hr-sidebar" aria-label="HR sections">${links}</aside><div class="field hr-mobile-switch"><label for="hr-sections">HR section</label><select id="hr-sections">${options}</select></div><div class="hr-content">${content}</div></div></div>`;
   renderPersonForm('');
   financeFields();
   renderYearForm();
@@ -429,10 +460,7 @@ async function adminClick(el) {
     }
     if (action === 'confirm-year') {
       for (const input of all('#holiday-rows input')) if (!input.reportValidity()) return;
-      const holidays = all('.holiday-row').map((row) => ({
-        date: $('[name=holiday-date]', row).value,
-        name: $('[name=holiday-name]', row).value
-      }));
+      const holidays = readHolidayRows();
       await api('financialYear', {
         year: S.hrYear,
         base: S.admin.settings.revision || 0,

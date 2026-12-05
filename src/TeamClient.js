@@ -59,7 +59,7 @@ function renderInstructions() {
     [
       'Earning and using comp-off',
       [
-        `Work on a weekend or an organisation holiday earns half a day from ${hours(p.halfMinutes)} and a full day from ${hours(p.fullMinutes)}. A residential workshop lasting ${hours(p.residentialMinutes)} earns half a day under the residential rule.`,
+        `Work on a weekend or an organisation holiday earns half a day from ${hours(p.halfMinutes)} and a full day from ${hours(p.fullMinutes)}. On a normal working day, a residential workshop lasting at least ${hours(p.residentialMinutes)} earns half a day.`,
         `Each credit remains usable through the date ${p.expiryDays} days after it was earned. Booking comp-off uses the oldest eligible credit first. The dashboard shows the amount left unused when a credit expires.`,
         'If a booking exceeds your balance, the full booking goes through. You and HR receive an email. Future credits settle the shortfall automatically. HR can correct allocations.'
       ]

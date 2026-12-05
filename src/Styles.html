@@ -1940,4 +1940,44 @@
       padding: 16px 0;
     }
   }
+  .hr-date,
+  .hr-date input {
+    width: 100%;
+  }
+  .hr-date time {
+    font-weight: 400;
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+  @media (min-width: 360px) and (max-width: 700px) {
+    .holiday-row {
+      grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.15fr) 32px;
+      gap: 6px;
+    }
+    .holiday-row label:first-child,
+    .holiday-row label:nth-child(2),
+    .holiday-row button {
+      grid-row: auto;
+      grid-column: auto;
+    }
+    .holiday-row button {
+      align-self: end;
+    }
+    .holiday-row .hr-date time {
+      font-size: 0.88rem;
+      inset-inline: 2px 22px;
+      padding-left: 5px;
+    }
+    .holiday-row input {
+      padding-inline: 6px;
+    }
+  }
+  .year-state[data-state='confirmed'] {
+    color: #215842;
+    background: #e0efe5;
+  }
+  .year-state[data-state='open'] {
+    color: var(--muted);
+    background: #edf1f0;
+  }
 </style>

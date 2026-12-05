@@ -184,7 +184,7 @@ test('team and HR stay within the phone viewport and monthly leave details stay 
   await expect(page.locator('.mobile-form [data-field="activities"]')).toBeEditable();
   await page.getByRole('button', { name: 'HR', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Staff and access' })).toBeVisible();
-  await page.getByLabel('HR section', { exact: true }).selectOption('history');
+  await page.getByRole('combobox', { name: 'HR section', exact: true }).selectOption('history');
   await page.getByRole('button', { name: 'Show recent changes' }).click();
   await expect(page.getByRole('region', { name: 'Correction history records' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

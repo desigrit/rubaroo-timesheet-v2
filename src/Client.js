@@ -697,6 +697,7 @@
   }
   async function show(page, scroll = true) {
     S.page = page;
+    syncReminderAction();
     const seq = ++S.seq;
     const activeTab = page === 'sheet' && other() ? 'team' : page;
     for (const b of all('nav button'))
@@ -744,6 +745,7 @@
         return;
       }
       if (seq !== S.seq) return;
+      if (S.admin?.settings.revision !== data.settings.revision) S.holidayDrafts = {};
       S.admin = data;
       setYearReminder(data.yearReminder);
       renderAdmin();
@@ -776,13 +778,15 @@
     if (el.dataset.hrSection) return selectHrSection(el.dataset.hrSection);
     if (el.dataset.action === 'review-fy') {
       S.hrSection = 'year';
-      S.hrYear = S.yearReminder.year;
       if (S.page === 'admin' && S.admin) {
+        switchHrYear(S.yearReminder.year);
         selectHrSection('year', true);
-        renderYearForm();
         return;
       }
-      return show('admin');
+      S.hrYear = S.yearReminder.year;
+      return show('admin').then(() => {
+        if (S.page === 'admin') $('#hr-year')?.focus({ preventScroll: true });
+      });
     }
     if (el.dataset.showBank) {
       S.balanceBank = el.dataset.showBank;
@@ -884,7 +888,7 @@
       value = readClock_(value);
       const complete =
         /^\d{4}$/.test(el.value.trim()) ||
-        /m\.?$/i.test(el.value.trim()) ||
+        /[ap]\.?(?:m\.?)?$/i.test(el.value.trim()) ||
         /^(noon|midnight|midday)$/i.test(el.value.trim());
       if (value === null || (!finished && !complete)) {
         clockDraft(d, k, el.value);
@@ -924,6 +928,10 @@
     if (e.target.dataset.field) paintSelection(e.target.dataset.date);
   });
   document.addEventListener('input', (e) => {
+    if (e.target.matches('.hr-date input'))
+      e.target.nextElementSibling.textContent = e.target.value
+        ? longDate(e.target.value)
+        : 'Choose date';
     if (e.target.dataset.field) handleField(e.target);
   });
   document.addEventListener('change', (e) => {
@@ -947,8 +955,7 @@
     }
     if (t.id === 'hr-sections') selectHrSection(t.value);
     if (t.id === 'hr-year') {
-      S.hrYear = Number(t.value);
-      renderYearForm();
+      switchHrYear(Number(t.value));
     }
     Promise.resolve(task).catch(onError);
   });

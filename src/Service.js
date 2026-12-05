@@ -842,6 +842,12 @@ function appService_(ctx) {
           Object.entries(s.holidays).filter(([date]) => date >= start && date <= end)
         )
       };
+      if (a.format === 'sheets') {
+        const key = ctx.hash(
+          JSON.stringify([ctx.generation || '', actor.email, p.id, year, key_(a.request)])
+        );
+        return createTimesheetSheet_(ctx, actor.email, report, key);
+      }
       if (a.format === 'pdf') {
         const html = exportPdf_(report);
         const pdf = ctx.pdf

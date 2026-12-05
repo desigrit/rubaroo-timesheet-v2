@@ -45,6 +45,7 @@
   };
   let queue, flashTimer, tabId, clockDraftKey;
   const cachedMonths = new Map();
+  const sheetExports = new Map();
   const fetchingMonths = new Map();
   const narrowCalendar = matchMedia('(max-width:760px)');
   narrowCalendar.addEventListener('change', () => {
@@ -495,10 +496,11 @@
       '</div></div><div class="sheet-actions"><details id="export-menu"><summary>' +
       uiIcon('export') +
       ' Export</summary><div class="export-formats">' +
+      button('export-sheets', 'New Google Sheet', 'quiet', 'newSheet') +
       button('export-excel', 'Excel (.xlsx)', 'quiet') +
       button('export-pdf', 'PDF (.pdf)', 'quiet') +
       '</div></details>' +
-      '</div></div><p id="excel-ready" class="file-ready" role="status"></p>';
+      '</div></div><p id="sheet-export-ready" class="file-ready" role="status"></p><p id="excel-ready" class="file-ready" role="status"></p>';
     const reason =
       other() && hr()
         ? '<div class="banner"><label>Reason for HR corrections <input id="reason" maxlength="600" value="' +
@@ -622,6 +624,7 @@
       ? ''
       : '<div class="mobile-list surface">' + days.map(mobileDay).join('') + '</div>';
     $('#main').innerHTML = head + monthToolbar() + reason + desktop + mobile;
+    displaySheetExport();
     if (focus) $(focus)?.focus({ preventScroll: true });
     for (const [selector, offset] of positions) {
       const list = $(selector);
@@ -763,6 +766,55 @@
     while (queue.running && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 60));
     await queue.flush(true);
     if (pending()) throw Error('Your edits are waiting to save. Try again after they have saved.');
+  }
+  function sheetExportKey() {
+    return S.actor.id + '~' + S.employee + '~' + fiscal(S.date);
+  }
+  function displaySheetExport() {
+    const slot = $('#sheet-export-ready');
+    if (!slot) return;
+    const item = sheetExports.get(sheetExportKey());
+    if (!item) return;
+    const button = $('[data-action="export-sheets"]');
+    button.disabled = item.pending;
+    if (item.pending) slot.textContent = 'Creating your Google Sheet…';
+    else if (item.url) {
+      const link = document.createElement('a');
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = 'Open Google Sheet';
+      slot.replaceChildren('Your Google Sheet is ready. ', link);
+    } else slot.textContent = item.error;
+  }
+  async function exportGoogleSheet(button) {
+    const key = sheetExportKey(),
+      employee = S.employee,
+      year = fiscal(S.date);
+    let item = sheetExports.get(key);
+    if (item?.pending) return;
+    if (!item || item.url) item = { request: uid() };
+    item.pending = true;
+    sheetExports.set(key, item);
+    const menu = button.closest('details');
+    menu.open = false;
+    menu.querySelector('summary').focus();
+    displaySheetExport();
+    try {
+      await flushPersonEdits((i) => i.employee === employee && fiscal(i.date) === year);
+      const data = await api('exportTimesheet', {
+        employee,
+        year,
+        format: 'sheets',
+        request: item.request
+      });
+      item.url = data.url;
+    } catch (err) {
+      item.error = err.message || 'The Google Sheet could not be created. Try again.';
+    } finally {
+      item.pending = false;
+      if (S.page === 'sheet' && sheetExportKey() === key) displaySheetExport();
+    }
   }
   async function downloadTimesheet(button) {
     const pdf = button.dataset.action === 'export-pdf';
@@ -1068,6 +1120,7 @@
     if (el.id === 'close-dialog') return $('#dialog').close();
     const act = el.dataset.action;
     if (!act) return;
+    if (act === 'export-sheets') return exportGoogleSheet(el);
     if (act === 'export-excel' || act === 'export-pdf') return downloadTimesheet(el);
     if (act === 'retry-sheet') return loadSheet();
     if (act === 'review') return editReview(el);

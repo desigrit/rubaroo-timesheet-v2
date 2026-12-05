@@ -6,6 +6,8 @@ const names = [
   'Ledger',
   'Email',
   'Calendar',
+  'ExportRows',
+  'SheetExport',
   'Pdf',
   'Service',
   'Backup',

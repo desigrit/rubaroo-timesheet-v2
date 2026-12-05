@@ -16,68 +16,29 @@ function timesheetWorkbook_(data, zip) {
   const textCell = (cell, v, s = 0) =>
     `<c r="${cell}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(v)}</t></is></c>`;
   const numeric = (cell, v, s = 0) => `<c r="${cell}" s="${s}"><v>${v}</v></c>`;
-  const clock = (s) => (s ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)) : null);
-  const columns = [
-    'Date',
-    'Day',
-    'Check-in',
-    'Check-out',
-    'Total hours',
-    'Activity description',
-    'Leave',
-    'Comp-off earned (days)',
-    'Comp-off used (days)',
-    'Reflections',
-    'Holiday'
-  ];
+  const values = timesheetRows_(data);
   const rows = [
     `<row r="1" ht="32" customHeight="1">${textCell('A1', data.name + ' · Timesheet', 1)}</row>`,
     `<row r="2">${textCell('A2', '1 April ' + data.year + ' to 31 March ' + (data.year + 1) + ' · India Standard Time', 0)}</row>`,
-    `<row r="3" ht="28" customHeight="1">${columns.map((s, i) => textCell(String.fromCharCode(65 + i) + '3', s, 2)).join('')}</row>`
+    `<row r="3" ht="28" customHeight="1">${TIMESHEET_COLUMNS_.map((s, i) => textCell(String.fromCharCode(65 + i) + '3', s, 2)).join('')}</row>`
   ];
-  let totalMinutes = 0,
-    earned = 0,
-    used = 0;
-  const start = Date.UTC(data.year, 3, 1),
-    end = Date.UTC(data.year + 1, 3, 1),
-    dayMs = 86400000;
-  const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'long', timeZone: 'UTC' });
-  for (let day = start; day < end; day += dayMs) {
-    const n = rows.length + 1,
-      d = new Date(day),
-      date = d.toISOString().slice(0, 10),
-      entry = data.rows[date] || {};
-    const checkIn = clock(entry.checkIn),
-      checkOut = clock(entry.checkOut);
-    const elapsed =
-      checkIn !== null && checkOut !== null && checkOut > checkIn ? checkOut - checkIn : null;
-    let cells = numeric('A' + n, day / dayMs + 25569, 3) + textCell('B' + n, weekday.format(d));
-    if (checkIn !== null) cells += numeric('C' + n, checkIn / 1440, 4);
-    if (checkOut !== null) cells += numeric('D' + n, checkOut / 1440, 4);
-    if (elapsed !== null) {
-      cells += numeric('E' + n, elapsed / 1440, 5);
-      totalMinutes += elapsed;
-    }
-    if (entry.activities) cells += textCell('F' + n, entry.activities);
-    if (entry.leave) cells += textCell('G' + n, entry.leave);
-    if (entry.earned) {
-      cells += numeric('H' + n, entry.earned);
-      earned += entry.earned;
-    }
-    if (entry.used) {
-      cells += numeric('I' + n, entry.used);
-      used += entry.used;
-    }
-    if (entry.reflection) cells += textCell('J' + n, entry.reflection);
-    if (data.holidays[date]) cells += textCell('K' + n, data.holidays[date]);
-    rows.push(`<row r="${n}">${cells}</row>`);
+  for (const day of values.days) {
+    const n = rows.length + 1;
+    const cells = day.map((value, column) => {
+      if (value === null) return '';
+      const address = String.fromCharCode(65 + column) + n;
+      return typeof value === 'string'
+        ? textCell(address, value)
+        : numeric(address, value, [3, 0, 4, 4, 5][column] || 0);
+    });
+    rows.push('<row r="' + n + '">' + cells.join('') + '</row>');
   }
   const last = rows.length,
     total = last + 1;
   const sum = (col, value, s) =>
     `<c r="${col}${total}" s="${s}"><f>SUM(${col}4:${col}${last})</f><v>${value}</v></c>`;
   rows.push(
-    `<row r="${total}">${textCell('A' + total, 'Total', 2)}${sum('E', totalMinutes / 1440, 5)}${sum('H', earned, 0)}${sum('I', used, 0)}</row>`
+    `<row r="${total}">${textCell('A' + total, 'Total', 2)}${sum('E', values.hours, 5)}${sum('H', values.earned, 0)}${sum('I', values.used, 0)}</row>`
   );
   const widths = [17, 15, 13, 13, 14, 52, 23, 19, 19, 40, 25]
     .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)

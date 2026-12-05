@@ -646,7 +646,7 @@ function appService_(ctx) {
     const before = Object.fromEntries(Object.entries(p.holidays).filter(([d]) => fiscal_(d) === year));
     for (const d of Object.keys(before)) delete p.holidays[d];
     Object.assign(p.holidays, dates);
-    p.financialYears ||= {};
+    if (!p.financialYears) p.financialYears = {};
     p.financialYears[year] = {
       ...(p.financialYears[year] || { createdAt: ctx.now(), createdBy: actor.id }),
       state: 'confirmed',

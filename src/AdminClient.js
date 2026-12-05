@@ -125,7 +125,7 @@ function syncReminderAction() {
 }
 function switchHrYear(year) {
   if (S.hrYear !== year && $('#year-form') && S.hrYear) {
-    S.holidayDrafts ||= {};
+    if (!S.holidayDrafts) S.holidayDrafts = {};
     S.holidayDrafts[S.hrYear] = readHolidayRows();
   }
   S.hrYear = year;

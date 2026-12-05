@@ -60,7 +60,9 @@ await writeFile(path.join(root, 'dist', 'index.html'), html);
 new vm.Script(autosave + '\n' + client);
 const single = [];
 for (const n of modules) {
-  let js = await read('src/' + n + '.js');
+  const js = await read('src/' + n + '.js');
+  if (/(?:\|\||&&|\?\?)=/.test(js))
+    throw new Error(n + ' uses logical assignment, which the Apps Script editor cannot parse.');
   single.push(js);
 }
 const bundle =

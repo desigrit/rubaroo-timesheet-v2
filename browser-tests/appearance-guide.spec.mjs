@@ -1,6 +1,107 @@
 import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 
+test('Pride colours all six routes in light and dark at desktop and phone widths', async ({
+  page,
+  browserName
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?as=hr-team&view=home');
+  const settings = page.getByRole('button', { name: 'Appearance settings' });
+  const dialog = page.getByRole('dialog', { name: 'Appearance' });
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await settings.click();
+  await dialog.getByRole('radio', { name: 'Pride', exact: true }).check();
+  await dialog.getByText('Light', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  const routeHeaders = [
+    ['home', '.home-intro'],
+    ['sheet', '.sheet-heading'],
+    ['team', '.team-page > h1'],
+    ['dashboard', '.dashboard-heading'],
+    ['instructions', '.guide-cover'],
+    ['admin', '.hr-page > h1']
+  ];
+  await mkdir('test-results/screens', { recursive: true });
+  for (const [mode, width] of [
+    ['light', 1440],
+    ['dark', 390]
+  ]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 880 });
+    if (mode === 'dark') {
+      await settings.click();
+      await dialog.getByText('Dark', { exact: true }).click();
+      await page.keyboard.press('Escape');
+    }
+    const colours = await nav
+      .locator('button:visible')
+      .evaluateAll((items) => items.map((e) => getComputedStyle(e).color));
+    expect(new Set(colours).size).toBe(6);
+    for (const [route, selector] of routeHeaders) {
+      await nav.locator('[data-page="' + route + '"]').click();
+      const head = page.locator(selector);
+      await expect(head).toBeVisible();
+      await expect(head).toHaveCSS('background-image', /radial-gradient/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if (route === 'home') {
+        const stats = await page
+          .locator('#home-stats > div')
+          .evaluateAll((items) => items.map((e) => getComputedStyle(e).backgroundColor));
+        expect(new Set(stats).size).toBe(3);
+      }
+      if (browserName === 'chromium' && ['home', 'sheet', 'dashboard', 'instructions'].includes(route))
+        await page.screenshot({ path: 'test-results/screens/pride-' + mode + '-' + route + '.png' });
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 780 });
+  await nav.locator('[data-page="sheet"]').click();
+  await page.locator('#export-menu summary').click();
+  await expect(page.getByRole('button', { name: 'New Google Sheet' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('New Google Sheet is first and a lost response retries the same colleague and year', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests = [];
+  await page.route('**/api', async (route) => {
+    const { method, params } = route.request().postDataJSON();
+    if (method !== 'exportTimesheet' || params.format !== 'sheets') return route.continue();
+    const saved = await route.fetch();
+    requests.push(params);
+    if (requests.length === 1)
+      return route.fulfill({
+        json: { ok: false, code: 'temporary', message: 'Google timed out. Try again.' }
+      });
+    return route.fulfill({ response: saved });
+  });
+  await page.goto('/?as=staff-two&employee=staff-one&date=2026-12-01');
+  await expect(page.getByText('View only', { exact: true })).toBeVisible();
+  const menu = page.locator('#export-menu');
+  const openMenu = () => menu.locator('summary').click();
+  await openMenu();
+  await expect(menu.getByRole('button')).toHaveText(['New Google Sheet', 'Excel (.xlsx)', 'PDF (.pdf)']);
+  await menu.getByRole('button', { name: 'New Google Sheet' }).click();
+  await expect(page.locator('#sheet-export-ready')).toContainText('Google timed out');
+  await openMenu();
+  await menu.getByRole('button', { name: 'New Google Sheet' }).click();
+  const link = page.getByRole('link', { name: 'Open Google Sheet' });
+  await expect(link).toHaveAttribute(
+    'href',
+    /^https:\/\/docs\.google\.com\/spreadsheets\/d\/sheet-.*\/edit\?authuser=staff-two%40example.org$/
+  );
+  await expect(link).toHaveAttribute('target', '_blank');
+  expect(requests[0].request).toBe(requests[1].request);
+  expect(requests[0].year).toBe(2026);
+  expect(requests[0].employee).toBe('staff-one');
+  const original = await link.getAttribute('href');
+  await openMenu();
+  await menu.getByRole('button', { name: 'New Google Sheet' }).click();
+  await expect(link).not.toHaveAttribute('href', original);
+  expect(requests[2].request).not.toBe(requests[0].request);
+});
+
 test('display mode follows the device, persists locally per account and updates other tabs', async ({
   page,
   context,

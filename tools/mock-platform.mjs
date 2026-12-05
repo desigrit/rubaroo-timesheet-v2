@@ -63,6 +63,25 @@ export function platform(date) {
     return f;
   }
   const root = folder();
+  const sheetFiles = new Map();
+  ctx.sheetExport = {
+    lock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+    find: (key) => sheetFiles.get(key),
+    create(key, title) {
+      const file = { id: 'sheet-' + randomUUID(), title, appProperties: {}, writers: new Set() };
+      sheetFiles.set(key, file);
+      return file;
+    },
+    fill(id, report, key) {
+      const file = sheetFiles.get(key);
+      if (file.id !== id) throw Error('Wrong export file');
+      file.requests = lib.nativeSheetRequests_(report, 142);
+      file.appProperties.prepared = 'yes';
+    },
+    share(id, email) {
+      [...sheetFiles.values()].find((f) => f.id === id).writers.add(email);
+    }
+  };
   ctx.backupFolder = root.getId();
   db.snapshotTime = ctx.now;
   lib.firestore_ = (project, generation, staging) =>
@@ -99,5 +118,5 @@ export function platform(date) {
   };
   lib.MimeType = { PLAIN_TEXT: 'text/plain' };
   lib.MailApp = { getRemainingDailyQuota: () => 1500, sendEmail: (m) => deliveries.push(m) };
-  return { ctx, db, call, props, files, dirs, testDb, deliveries };
+  return { ctx, db, call, props, files, dirs, testDb, deliveries, sheetFiles };
 }

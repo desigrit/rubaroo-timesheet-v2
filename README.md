@@ -63,7 +63,7 @@ Welcome emails include the new employee's link and copy the configured superviso
 
 ## Export a timesheet
 
-In a person's calendar, choose the financial year beside the account menu. Open **Export** and choose Excel (.xlsx) or PDF (.pdf). Anyone with access to the timesheet can export that financial year. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
+In a person's calendar, choose the financial year beside the account menu. Open **Export** and choose New Google Sheet, Excel (.xlsx) or PDF (.pdf). The People Team owns each new Google Sheet and the colleague who exports it gets edit access. Changes to the exported copy stay in that copy. Anyone with access to the timesheet can export that financial year. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
 
 ## View or restore a backup
 

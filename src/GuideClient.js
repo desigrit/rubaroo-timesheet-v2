@@ -111,7 +111,7 @@ function renderInstructions() {
       steps: [
         'Team lists colleagues’ timesheets, joining dates, birthdays and anniversaries. All active staff can view each other’s timesheets and leave balances, including negative comp-off.',
         'For a balance on a particular date, open Leaves dashboard, choose “As of” and open Details beside a name. The financial year runs from 1 April to 31 March.',
-        'For older entries, open the person’s timesheet and choose the financial year. Choose Export for an Excel workbook or PDF of that financial year.'
+        'For older entries, open the person’s timesheet and choose the financial year. Choose Export to create a new Google Sheet or download the year as Excel or PDF.'
       ]
     }
   ];

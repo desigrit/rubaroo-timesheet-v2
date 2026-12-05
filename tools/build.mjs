@@ -14,6 +14,8 @@ const modules = [
   'Ledger',
   'Email',
   'Calendar',
+  'ExportRows',
+  'SheetExport',
   'Pdf',
   'Firestore',
   'Service',
@@ -50,6 +52,8 @@ const autosave = await read('src/Autosave.js'),
     (await read('node_modules/fflate/umd/index.js')),
   client =
     zip +
+    '\n' +
+    (await read('src/ExportRows.js')) +
     '\n' +
     (await read('src/Workbook.js')) +
     '\n' +

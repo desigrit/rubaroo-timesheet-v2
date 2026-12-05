@@ -14,6 +14,7 @@ const modules = [
   'Service',
   'Runtime',
   'Backup',
+  'Recovery',
   'LegacyArchive',
   'Migration'
 ];
@@ -26,10 +27,19 @@ const index = (await read('src/Index.html')).replace(
 await write('Index.html', index);
 await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
-  admin = await read('src/AdminClient.js'),
+  admin = (await read('src/AdminClient.js')) + '\n' + (await read('src/BackupClient.js')),
   dashboard = await read('src/DashboardClient.js'),
   team = await read('src/TeamClient.js'),
+  zip =
+    '/*\n' +
+    (await read('node_modules/fflate/LICENSE')) +
+    '\n*/\n' +
+    (await read('node_modules/fflate/umd/index.js')),
   client =
+    zip +
+    '\n' +
+    (await read('src/Workbook.js')) +
+    '\n' +
     (await read('src/LocalTime.js')) +
     '\n' +
     (await read('src/Client.js'))

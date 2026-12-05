@@ -28,10 +28,10 @@ test('a missing month callback recovers once and accepts the previous year-list 
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
   await page.clock.install();
   try {
-    await page.getByRole('button', { name: 'Previous month' }).click();
+    await page.locator('#jump').fill('2026-10-01');
     await expect.poll(() => months).toBe(1);
     await page.clock.fastForward(8100);
-    await expect(page.getByRole('heading', { name: 'November 2026' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'October 2026' })).toBeVisible();
     expect(months).toBe(2);
     expect(years).toBe(1);
   } finally {
@@ -54,14 +54,14 @@ test('a calendar with two missing replies offers a working retry', async ({ page
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
   await page.clock.install();
   try {
-    await page.getByRole('button', { name: 'Next month' }).click();
+    await page.locator('#jump').fill('2027-02-01');
     await expect.poll(() => attempts).toBe(1);
     await page.clock.fastForward(8100);
     await expect.poll(() => attempts).toBe(2);
     await page.clock.fastForward(12100);
     await expect(page.getByRole('alert')).toContainText('too long');
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByRole('heading', { name: 'January 2027' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'February 2027' })).toBeVisible();
   } finally {
     release();
   }
@@ -81,7 +81,7 @@ test('first calendar uses one request, a revisited month is immediate, leave tag
   await expect(page.getByRole('heading', { name: 'November 2026' })).toBeVisible();
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
-  expect(reads).toEqual(['bootstrap', 'month']);
+  expect(reads).toEqual(['bootstrap']);
   const leave = page.locator('.sheet [data-field="leave"][data-date="2026-12-18"]');
   await leave.selectOption('comp:1');
   await expect(leave).toHaveAttribute('data-leave-tone', 'comp');

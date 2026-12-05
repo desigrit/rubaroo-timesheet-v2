@@ -51,7 +51,19 @@ A booking uses the oldest eligible comp-off credits on the leave date. Credits r
 
 Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. On the first of the month, each active staff member receives their dated balances with replies directed to HR. The HR screen shows delivery state. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
 
-## Historical migration
+## Download an Excel timesheet
+
+In a person's calendar, choose a **Financial year** and select **Download Excel**. Anyone with access to that calendar can download its April to March workbook. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
+
+## View or restore a backup
+
+In **HR → Nightly backup**, choose **View backups** to download a complete ZIP, or **Open backup folder in Drive** to browse the underlying files with your Drive account. Keep each ZIP intact.
+
+To recover the live timesheet, HR uploads the ZIP under **Restore backup**. Older ZIPs downloaded directly from a Drive backup folder can also be verified against their original manifest. If an upload stops, select the same ZIP to resume. Review the date, entry count and annual leave ledgers, then select **Restore live timesheets**. Closing the review leaves the live data in place.
+
+The restore reads the staged records back and publishes them together. It restores timesheets, balances, policies, historical staff details and source records. Current account permissions and email delivery history are preserved. Reopen the timesheet after restoration. The previous dataset remains available to the maintainer.
+
+## Import the previous workbook
 
 To transfer a workbook as supplied, set LEGACY_SHEET_IDS and run **reviewTimesheetHistory** as the owner. This stages a private snapshot in Drive and sets LEGACY_STAGED_FILE_ID. Run **transferTimesheetHistory** until it completes, then run **verifyTimesheetTransfer**. The verification reads back each archived page and each imported daily entry from Firestore. It records the counts, roster status and holiday checks.
 

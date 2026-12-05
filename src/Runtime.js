@@ -15,7 +15,14 @@ function runtime_() {
     owner: email_(prop.OWNER_EMAIL),
     hrEmail: email_(prop.HR_EMAIL),
     cc: (prop.WELCOME_CC || '').split(',').map(email_).filter(Boolean),
-    db: firestore_(prop.PROJECT_ID),
+    db: firestore_(prop.PROJECT_ID, prop.ACTIVE_GENERATION || ''),
+    generation: prop.ACTIVE_GENERATION || '',
+    calendarHint: {
+      get: () => CacheService.getUserCache().get('calendar-person'),
+      set: (id) => {
+        if (id) CacheService.getUserCache().put('calendar-person', id, 21600);
+      }
+    },
     project: prop.PROJECT_ID,
     backupFolder: prop.BACKUP_FOLDER_ID || '',
     url: prop.APP_URL || ScriptApp.getService().getUrl(),
@@ -67,9 +74,31 @@ function rpc(method, params) {
   try {
     if (typeof method !== 'string') problem_('invalid', 'Unknown action.');
     const ctx = runtime_();
+    const changed = () =>
+      problem_('restored', 'A backup was restored. Reopen the timesheet to use the restored records.');
+    if (method !== 'bootstrap' && (params?.expectedGeneration || '') !== (ctx.generation || ''))
+      changed();
     const call = appService_(ctx);
     try {
-      return { ok: true, result: call(method, params) };
+      const invoke = () => call(method, params);
+      const result =
+        method === 'person'
+          ? restoreLock_(() => {
+              if (
+                (PropertiesService.getScriptProperties().getProperty('ACTIVE_GENERATION') || '') !==
+                ctx.generation
+              )
+                changed();
+              return invoke();
+            })
+          : invoke();
+      if (
+        ['saveDay', 'finance', 'financialYear', 'policy', 'person', 'retryMail'].includes(method) &&
+        (PropertiesService.getScriptProperties().getProperty('ACTIVE_GENERATION') || '') !==
+          ctx.generation
+      )
+        changed();
+      return { ok: true, result };
     } catch (err) {
       if (err.code !== 'uninitialised' || method !== 'bootstrap') throw err;
       initialiseTimesheet();
@@ -301,4 +330,5 @@ function dispatchNotices_() {
   }
   const progress = PropertiesService.getScriptProperties().getProperty('BACKUP_PROGRESS');
   if (progress) continueBackup_();
+  else if (PropertiesService.getScriptProperties().getProperty('RESTORE_CLEANUP')) tidyRestore_(ctx);
 }

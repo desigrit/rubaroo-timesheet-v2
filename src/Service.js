@@ -232,10 +232,13 @@ function appService_(ctx) {
       ])
     ].sort((x, y) => y - x);
   }
-  function month_(a, actor, people, settings) {
+  function month_(a, actor, people, settings, loaded) {
     const person = listPerson_(people, a.employee, actor),
       first = isoDate_(String(a.month) + '-01');
-    const { entries, book, years } = db.calendarMonth(person.id, a.month, fiscal_(first));
+    const dataset =
+      loaded || db.calendarMonth(person.id, a.month, fiscal_(first), false, a.window === true);
+    const { entries, years } = dataset,
+      book = dataset.records['books/' + person.id + '~' + fiscal_(first)];
     const traces = monthTraces_(book?.value, a.month),
       overrides = {};
     if (book) {
@@ -256,7 +259,7 @@ function appService_(ctx) {
         if (when.startsWith(a.month)) labels[when] = [labels[when], title].filter(Boolean).join(' · ');
       }
     return {
-      entries: entries.map(dayResult_),
+      entries: entries.filter((row) => row.value.date.startsWith(a.month)).map(dayResult_),
       years: years_(person, settings, years),
       traces,
       overrides,
@@ -264,7 +267,18 @@ function appService_(ctx) {
       editable: actor.id === person.id || hr_(actor),
       types: policyFor_(settings, first).types,
       versions: settings.versions.map((v) => ({ from: v.from, types: v.types })),
-      fiscalYear: fiscal_(first)
+      fiscalYear: fiscal_(first),
+      ...(a.window === true
+        ? {
+            nearby: [-1, 1].map((n) => {
+              const month = addMonths_(first, n).slice(0, 7);
+              return {
+                month,
+                data: month_({ employee: person.id, month }, actor, people, settings, dataset)
+              };
+            })
+          }
+        : {})
     };
   }
   function saveDay_(a, actor, people) {
@@ -668,7 +682,27 @@ function appService_(ctx) {
   }
   return function call(method, a) {
     a = a || {};
-    const initial = db.many(['config/roster', 'config/policy']);
+    const identity = email_(ctx.email);
+    if (!fieldEmail_(identity) || identity.split('@')[1] !== ctx.domain)
+      problem_('forbidden', 'Sign in with an active Rubaroo Workspace account.');
+    const hinted =
+      method === 'bootstrap' &&
+      a.calendar &&
+      !['dashboard', 'team', 'admin', 'instructions'].includes(a.view)
+        ? a.employee || ctx.calendarHint?.get()
+        : '';
+    const firstEmployee = method === 'month' ? key_(a.employee) : hinted && key_(hinted);
+    const firstMonth = method === 'month' ? a.month : (a.date || today).slice(0, 7);
+    const loaded = firstEmployee
+      ? db.calendarMonth(
+          firstEmployee,
+          firstMonth,
+          fiscal_(isoDate_(firstMonth + '-01')),
+          true,
+          a.window === true
+        )
+      : null;
+    const initial = loaded ? loaded.records : db.many(['config/roster', 'config/policy']);
     const { actor, roster, people } = access_(initial['config/roster']);
     const org = initial['config/policy'];
     if (!org) problem_('setup', 'A maintainer must finish setup.');
@@ -679,6 +713,7 @@ function appService_(ctx) {
         'Your Google account changed. Reopen the timesheet to continue with this account.'
       );
     if (method === 'bootstrap') {
+      ctx.calendarHint?.set(actor.hasTimesheet === false ? '' : actor.id);
       s = ensureFinancialYear_(ctx, org);
       const target =
         people.find(
@@ -692,6 +727,8 @@ function appService_(ctx) {
       return {
         actor: { ...peoplePublic_(actor), role: actor.role, email: actor.email },
         today,
+        generation: ctx.generation || '',
+        appUrl: ctx.url,
         people: people
           .filter((p) => p.hasTimesheet !== false && (p.active || hr_(actor)))
           .map((p) => peoplePublic_(p, ctx.domain)),
@@ -703,14 +740,58 @@ function appService_(ctx) {
               calendar: {
                 employee: target.id,
                 month,
-                data: month_({ employee: target.id, month }, actor, people, s)
+                data: month_(
+                  { employee: target.id, month, window: a.window === true },
+                  actor,
+                  people,
+                  s,
+                  target.id === firstEmployee && month === firstMonth ? loaded : null
+                )
               }
             }
           : {}),
         domain: ctx.domain
       };
     }
-    if (method === 'month') return month_(a, actor, people, s);
+    if (method === 'month') return month_(a, actor, people, s, loaded);
+    if (method === 'exportTimesheet') {
+      const p = listPerson_(people, a.employee, actor);
+      const year = integer_(a.year, 1900, 2199, 'financial year');
+      const start = year + '-04-01',
+        end = year + 1 + '-03-31';
+      const book = db.get('books/' + p.id + '~' + year)?.value;
+      const days = db.range('entries', p.id + '~' + start, p.id + '~' + end, ['date', 'fields', 'earn']);
+      const rows = Object.fromEntries(
+        days.map(({ value: d }) => {
+          const f = d.fields,
+            [type, amount] = (f.leave || '').split(':');
+          const leave = type
+            ? (policyFor_(s, d.date).types[type] || type) + (amount === '1' ? ' (half day)' : '')
+            : '';
+          const event = book?.events?.[d.date];
+          return [
+            d.date,
+            {
+              checkIn: f.checkIn,
+              checkOut: f.checkOut,
+              activities: f.activities,
+              reflection: f.reflection,
+              leave,
+              earned: (event?.earn ?? d.earn ?? 0) / 2,
+              used: type === 'comp' ? Number(amount) / 2 : 0
+            }
+          ];
+        })
+      );
+      return {
+        name: p.name,
+        year,
+        rows,
+        holidays: Object.fromEntries(
+          Object.entries(s.holidays).filter(([date]) => date >= start && date <= end)
+        )
+      };
+    }
     if (method === 'saveDay') return saveDay_(a, actor, people);
     if (method === 'dashboard') {
       const asOf = isoDate_(a.date || today);
@@ -726,6 +807,24 @@ function appService_(ctx) {
       return years_(p, s);
     }
     if (method === 'finance') return finance_(a, actor, people);
+    if (
+      [
+        'backups',
+        'backupFiles',
+        'restoreBegin',
+        'restoreUpload',
+        'restoreFinish',
+        'restoreStatus'
+      ].includes(method)
+    ) {
+      reqHR_(actor);
+      if (method === 'backups') return listBackups_(ctx, a);
+      if (method === 'backupFiles') return backupFiles_(ctx, a);
+      if (method === 'restoreBegin') return beginUpload_(ctx, actor, a.manifest);
+      if (method === 'restoreUpload') return restoreLock_(() => uploadParts_(ctx, a));
+      if (method === 'restoreFinish') return finishUpload_(ctx, actor, a);
+      return restoreInfo_(db.get('system/restore'), ctx);
+    }
     if (method === 'ledger') {
       const p = listPerson_(people, a.employee, actor);
       const asOf = isoDate_(a.date || today);
@@ -744,7 +843,10 @@ function appService_(ctx) {
           date: x.value.created,
           employee: x.value.employee
         })),
-        backup: (db.get('ops/backup') || {}).value || null
+        backup: (db.get('ops/backup') || {}).value || null,
+        backupUrl: ctx.backupFolder
+          ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(ctx.backupFolder)
+          : ''
       };
     }
     if (method === 'person') return editPerson_(a, actor, roster);

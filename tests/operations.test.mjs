@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { gzipSync, gunzipSync } from 'node:zlib';
-import { harness, lib, MemoryStore } from '../tools/harness.mjs';
+import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { lib, harness } from '../tools/harness.mjs';
+import { platform } from '../tools/mock-platform.mjs';
 
 test('India time observes the local date boundary and preserves noon, midnight and legacy clock values', () => {
   assert.equal(lib.displayClock_('00:05'), '12:05 am');
@@ -40,84 +41,6 @@ test('India time observes the local date boundary and preserves noon, midnight a
   assert.match(message.body, /date=2026-04-01/);
 });
 
-function platform() {
-  const { ctx, db, call } = harness(),
-    props = new Map(),
-    files = new Map(),
-    dirs = new Map(),
-    testDb = new MemoryStore(),
-    deliveries = [];
-  let n = 0;
-  const blob = (b) => ({
-    b: Buffer.from(b),
-    getDataAsString() {
-      return this.b.toString();
-    }
-  });
-  const iter = (list) => {
-    let i = 0;
-    return { hasNext: () => i < list.length, next: () => list[i++] };
-  };
-  function folder() {
-    const children = [],
-      id = 'dir' + ++n;
-    const f = {
-      getId: () => id,
-      getName: () => id,
-      createFolder: folder,
-      getFiles: () => iter(children),
-      getFilesByName: (name) => iter(children.filter((x) => x.getName() === name)),
-      createFile(first, content) {
-        const name = typeof first === 'string' ? first : first.name;
-        const data = typeof first === 'string' ? blob(content) : first;
-        const id = 'file' + ++n;
-        let desc = '';
-        const file = {
-          getId: () => id,
-          getName: () => name,
-          getBlob: () => data,
-          setDescription: (s) => {
-            desc = s;
-          },
-          getDescription: () => desc
-        };
-        files.set(id, file);
-        children.push(file);
-        return file;
-      }
-    };
-    dirs.set(id, f);
-    return f;
-  }
-  const root = folder();
-  ctx.backupFolder = root.getId();
-  db.snapshotTime = ctx.now;
-  lib.runtime_ = () => ctx;
-  lib.firestore_ = () => testDb;
-  const ownerUser = () => ({ getEmail: () => ctx.owner });
-  lib.Session = { getActiveUser: ownerUser, getEffectiveUser: ownerUser };
-  lib.DriveApp = { getFolderById: (id) => dirs.get(id), getFileById: (id) => files.get(id) };
-  lib.PropertiesService = {
-    getScriptProperties: () => ({
-      getProperty: (k) => props.get(k),
-      setProperty: (k, v) => props.set(k, v),
-      deleteProperty: (k) => props.delete(k)
-    })
-  };
-  lib.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
-  lib.Utilities = {
-    formatDate: (date, zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(date),
-    DigestAlgorithm: { SHA_256: 'sha256' },
-    Charset: { UTF_8: 'utf8' },
-    computeDigest: (_, s) => [...createHash('sha256').update(s).digest()],
-    newBlob: (s, type, name) => Object.assign(blob(s), { name }),
-    gzip: (b, name) => Object.assign(blob(gzipSync(b.b)), { name }),
-    ungzip: (b) => blob(gunzipSync(b.b))
-  };
-  lib.MimeType = { PLAIN_TEXT: 'text/plain' };
-  lib.MailApp = { getRemainingDailyQuota: () => 1500, sendEmail: (m) => deliveries.push(m) };
-  return { ctx, db, call, props, files, dirs, testDb, deliveries };
-}
 test('manual jobs require both the active account and the executing account to be the owner', () => {
   const { ctx } = platform();
   const jobs = [
@@ -334,6 +257,62 @@ test('nightly snapshot and isolated restore compare every document and suppress 
   lib.runtime_ = () => ({ ...ctx, db: testDb });
   lib.dispatchNotices_();
   assert.equal(deliveries.length, 0);
+});
+test('HR verifies an uploaded backup, resumes it, then switches live data atomically with current access', () => {
+  const { db, ctx, call, props, dirs } = platform();
+  const hr = 'hr-team@example.org',
+    staff = 'staff-two@example.org';
+  const patch = { activities: 'Before backup' };
+  call(
+    'saveDay',
+    {
+      employee: 'staff-one',
+      date: '2026-12-01',
+      request: randomUUID(),
+      patch,
+      base: { activities: '' }
+    },
+    'staff-one@example.org'
+  );
+  lib.backUpTimesheet();
+  const list = call('backups', {}, hr);
+  assert.equal(list.items.length, 1);
+  assert.throws(() => call('backups', {}, staff), /HR/);
+  const folder = list.items[0].id,
+    manifest = call('backupFiles', { folder }, hr);
+  const parts = call('backupFiles', { folder, offset: 0 }, hr).map((p) => p.bytes);
+  assert.throws(() => call('backupFiles', { folder: ctx.backupFolder }, hr), /backup folder/);
+  const fake = structuredClone(manifest);
+  fake.parts[1].sha = '0'.repeat(64);
+  assert.throws(() => call('restoreBegin', { manifest: fake }, hr), /verified/);
+  const job = call('restoreBegin', { manifest }, hr);
+  const testDb = lib.firestore_(ctx.project, job.id, true);
+  assert.throws(() => call('restoreFinish', { id: job.id, confirm: true }, hr), /every part/);
+  call('restoreUpload', { id: job.id, offset: 0, files: [parts[0]] }, hr);
+  const damaged = Buffer.from(gzipSync(Buffer.from('[]'))).toString('base64');
+  assert.throws(
+    () => call('restoreUpload', { id: job.id, offset: 1, files: [damaged] }, hr),
+    /checksum/
+  );
+  assert.equal(call('restoreBegin', { manifest }, hr).next, 1);
+  assert.equal(props.get('ACTIVE_GENERATION'), undefined);
+  const done = call('restoreUpload', { id: job.id, offset: 0, files: parts }, hr);
+  assert.equal(done.state, 'ready');
+  assert.equal(done.verified, manifest.count);
+  const live = db.get('config/roster');
+  live.value.people.find((p) => p.id === 'staff-one').active = false;
+  db.commit([live]);
+  assert.throws(() => call('restoreFinish', { id: job.id, confirm: true }, staff), /HR/);
+  assert.equal(call('restoreFinish', { id: job.id, confirm: true }, hr).generation, job.id);
+  assert.equal(props.get('ACTIVE_GENERATION'), job.id);
+  assert.equal(testDb.get('config/roster').value.people.find((p) => p.id === 'staff-one').active, false);
+  assert.equal(testDb.get('entries/staff-one~2026-12-01').value.fields.activities, 'Before backup');
+  assert.ok(testDb.get('audit/restore-' + job.id));
+  assert.equal(
+    lib.restoreInfo_(db.get('system/restore'), { ...ctx, generation: job.id }).state,
+    'complete'
+  );
+  assert.ok(dirs.get(folder));
 });
 test('provider acknowledgement is recorded once and ambiguous send failures require explicit review', () => {
   const { db, ctx, call, deliveries } = platform();

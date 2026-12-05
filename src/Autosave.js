@@ -106,7 +106,15 @@ class DraftQueue {
           }
         } catch (e) {
           if (
-            ['invalid', 'reason', 'forbidden', 'configuration', 'setup', 'conflict'].includes(e.code)
+            [
+              'invalid',
+              'reason',
+              'forbidden',
+              'configuration',
+              'setup',
+              'conflict',
+              'restored'
+            ].includes(e.code)
           ) {
             item.block = e.code;
             item.message = e.message;

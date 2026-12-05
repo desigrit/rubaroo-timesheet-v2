@@ -83,4 +83,27 @@ test('production REST adapter atomically persists records, rejects stale writes 
   assert.equal(tail.length, 0);
   assert.throws(() => db.commit([{ path: 'config/roster', token: null, value: { people: [] } }]));
   assert.equal(db.get('config/roster').value.people.length, 2);
+  const gen = 'ad'.repeat(16),
+    stage = lib.firestore_(project, gen, true),
+    active = lib.firestore_(project, gen);
+  const original = db.get('entries/employee~2026-04-04');
+  stage.commit([
+    {
+      path: original.path,
+      value: { ...original.value, fields: { ...original.value.fields, activities: 'From backup' } },
+      token: null
+    },
+    { path: 'mail/sample', value: { state: 'pending' }, token: null }
+  ]);
+  assert.equal(active.get(original.path).value.fields.activities, 'From backup');
+  assert.notEqual(db.get(original.path).value.fields.activities, 'From backup');
+  assert.equal(active.get('mail/sample'), null);
+  assert.equal(stage.get('mail/sample').value.state, 'pending');
+  assert.equal(
+    active.range('entries', 'employee~2026-04-01', 'employee~2027-03-31', ['date']).length,
+    1
+  );
+  assert.equal(active.calendarMonth('employee', '2026-03', 2025, true, true).entries.length, 1);
+  stage.remove([stage.get('mail/sample')]);
+  assert.equal(stage.get('mail/sample'), null);
 });

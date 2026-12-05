@@ -1,6 +1,17 @@
+function warmTeamCalendar() {
+  const active = S.people.filter((p) => p.active && p.hasTimesheet !== false);
+  let last = '';
+  try {
+    last = sessionStorage.getItem('rub-last-person.' + S.actor.id);
+  } catch {}
+  const likely = active.find((p) => p.id === last) || active[0];
+  if (likely && document.visibilityState === 'visible')
+    fetchMonth(likely.id, S.today.slice(0, 7)).catch(() => {});
+}
 function renderDirectory() {
   const active = S.people.filter((p) => p.active);
   const inactive = S.people.filter((p) => !p.active);
+  warmTeamCalendar();
   const annual = (d) => (d ? longDate('2000-' + d, { day: 'numeric', month: 'long' }) : '');
   function table(people, label) {
     const headings = ['Team member', 'Supervisor', 'Mentor', 'Joined', 'Birthday', 'Anniversary'];

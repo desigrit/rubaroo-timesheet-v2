@@ -39,13 +39,25 @@ function backupPart_(start) {
         folder = DriveApp.getFolderById(ctx.backupFolder).createFolder(
           'Timesheet ' + indiaTimestamp_(snapshot).replace(/:/g, '-')
         );
-      state = { folder: folder.getId(), snapshot, index: 0, token: '', part: 0, count: 0 };
+      state = {
+        folder: folder.getId(),
+        generation: ctx.generation || '',
+        snapshot,
+        index: 0,
+        token: '',
+        part: 0,
+        count: 0
+      };
       prop.setProperty('BACKUP_PROGRESS', JSON.stringify(state));
     }
     const folder = DriveApp.getFolderById(state.folder);
+    const source =
+      (state.generation || '') === (ctx.generation || '')
+        ? ctx.db
+        : firestore_(ctx.project, state.generation || '');
     while (state.index < BACKUP_COLLECTIONS_.length && Date.now() - begin < 210000) {
       const collection = BACKUP_COLLECTIONS_[state.index],
-        page = ctx.db.page(
+        page = source.page(
           collection,
           state.token,
           state.snapshot,
@@ -87,7 +99,17 @@ function backupPart_(start) {
             project: ctx.project,
             snapshot: state.snapshot,
             count: state.count,
-            parts
+            parts,
+            signature: backupSignature_(
+              canonicalBackup_(ctx, {
+                schema: 1,
+                project: ctx.project,
+                snapshot: state.snapshot,
+                count: state.count,
+                parts
+              }),
+              true
+            )
           }),
           MimeType.PLAIN_TEXT
         );

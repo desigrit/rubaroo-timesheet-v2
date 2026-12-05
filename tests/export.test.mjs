@@ -119,6 +119,7 @@ test('native sheets preserve literal text, leap day, numeric time and the author
   assert.equal(rows.at(-1).values[4].userEnteredValue.formulaValue, '=SUM(E2:E367)');
   assert.doesNotMatch(JSON.stringify(rows), /Other colleague|Next financial year/);
   assert.equal(reqs[0].updateSpreadsheetProperties.properties.timeZone, 'Asia/Kolkata');
+  assert.equal(reqs[0].updateSpreadsheetProperties.properties.locale, 'en_GB');
   assert.equal(reqs[1].updateSheetProperties.properties.gridProperties.frozenRowCount, 1);
   assert.match(JSON.stringify(reqs), /h:mm AM\/PM/);
   assert.equal(call('exportTimesheet', args, viewer).url, url);

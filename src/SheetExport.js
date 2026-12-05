@@ -48,7 +48,8 @@ function nativeSheetRequests_(report, sheetId) {
   return [
     {
       updateSpreadsheetProperties: {
-        properties: { locale: 'en_IN', timeZone: 'Asia/Kolkata' },
+        // Sheets accepts UK English for these Indian English date and time patterns.
+        properties: { locale: 'en_GB', timeZone: 'Asia/Kolkata' },
         fields: 'locale,timeZone'
       }
     },
@@ -234,9 +235,14 @@ function verifyTimesheetSheetExport() {
       'get'
     ).permissions;
     const first = values[0].values[0];
+    const display = exportGoogleJson_(
+      book + '/values/Timesheet!A2:E2?valueRenderOption=FORMATTED_VALUE',
+      'get'
+    ).values[0];
     if (
-      meta.properties.timeZone !== 'Asia/Kolkata' ||
-      meta.properties.locale !== 'en_IN' ||
+      !['Asia/Kolkata', 'Asia/Calcutta'].includes(meta.properties.timeZone) ||
+      meta.properties.locale !== 'en_GB' ||
+      display.join('|').toLowerCase() !== '01 apr 2023|saturday|9:30 am|5:00 pm|7:30' ||
       meta.sheets[0].properties.gridProperties.rowCount !== 368 ||
       Math.abs(first[0] - 9.5 / 24) > 0.000001 ||
       Math.abs(first[2] - 7.5 / 24) > 0.000001 ||

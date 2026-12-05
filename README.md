@@ -1,6 +1,6 @@
 # Rubaroo Timesheet
 
-A Google Workspace timesheet for Rubaroo. Cloud Firestore stores timesheet entries, leave balances, policy, staff access and audit history. Apps Script serves the web app. The legacy importer reads Google Sheets, and nightly backups go to Drive. The desktop calendar opens on today in India. Staff can edit several dates in place or open a larger day editor. On a phone, tapping a date expands it in the calendar. Timesheet edits save automatically.
+A Google Workspace timesheet for Rubaroo. Cloud Firestore stores timesheet entries, leave balances, policy, staff access and audit history. Apps Script serves the web app. The legacy importer reads Google Sheets, and nightly backups go to Drive. Home opens on today in India and shows a dated editor and monthly totals. Staff can edit several dates in place or open a larger day editor. On a phone, tapping a date expands it in the calendar. Timesheet edits save automatically.
 
 Staff can bookmark [Rubaroo Timesheet](https://rubaroo-timesheet.web.app) or open the [illustrated field guide](https://rubaroo-timesheet.web.app/instructions). Appearance settings next to the Google account menu save the display mode and colour theme for each Workspace account in that browser.
 
@@ -16,7 +16,7 @@ npm test
 npm run dev
 ```
 
-Open http://127.0.0.1:4173 on your development machine. The sample staff calendar is at /?as=staff-one and the HR view at /?as=hr-team. Development accounts exist only in the loopback development server. To run the isolated browser suite, use npm ci, install Playwright Chromium, then run npm run test:browser.
+Open http://127.0.0.1:4173 on your development machine. Open `/?as=staff-one` for staff Home, `/?as=staff-one&view=sheet` for My timesheet or `/?as=hr-team&view=admin` for HR. Development accounts exist only in the loopback development server. To run the isolated browser suite, use npm ci, install Playwright Chromium, then run npm run test:browser.
 
 ## Set up the Workspace deployment
 
@@ -31,15 +31,21 @@ Use a Rubaroo-managed owner account. The deployment runs as that account and acc
 
 The command-line deployment accepts owner-authorized Google OAuth credentials through GOOGLE_ACCESS_TOKEN, or GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN. The token needs userinfo.email, script.projects and script.deployments scopes. Enable the Apps Script API for the OAuth project and the owner's Apps Script API setting. Set RUBAROO_PROJECT_ID, RUBAROO_WORKSPACE_DOMAIN, RUBAROO_OWNER_EMAIL and RUBAROO_HR_EMAIL. Supply RUBAROO_SCRIPT_ID for the dedicated script and RUBAROO_DEPLOYMENT_ID for an existing web app. Run npm run deploy. The command records the script, deployment and URL in the ignored .runtime/deployment.json file. Keep that journal for future updates. A new version updates the existing deployment URL.
 
+## Google Calendar
+
+Enable the Google Calendar API on the existing unbilled project. Under Google Auth Platform, create an internal web application client. Register the exact deployed APP_URL ending in /exec as its authorised redirect URI. Save the client ID and secret in the Apps Script properties CALENDAR_CLIENT_ID and CALENDAR_CLIENT_SECRET. Each person connects their primary calendar from the Day Editor and can add individual meeting titles to their own activities. The account-bound refresh grants are stored in script properties.
+
+In **HR → HR Leave calendar**, set the shared Google Calendar ID. Its owner must grant the deploying People Team account permission to make changes to events. Staff can add, update or remove a saved leave entry. To check the connection, run `verifyTimesheetCalendar` as the owner. It reports the shared calendar access role. Shared events show the staff name and whether it is a half day. Calendar reminders and email invitations are separate from timesheet emails.
+
 ## Timesheets and access
 
 Open the account menu at the top of the timesheet to see the signed-in Workspace address. **Switch Google account** opens Google's account chooser in a new tab and returns to this deployment. The original tab can finish its autosaves. The access screen also offers the Google chooser. Workspace handles sign-in, and the app checks the active staff roster.
 
 The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
 
-Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on the dashboard. An owner can enable a personal timesheet for that account in Staff and access. An archived employee loses access and their previous records remain available to HR.
+Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on Leaves dashboard. If an owner enables a personal timesheet for it in Staff and access, it opens on Home. An archived employee loses access and their previous records remain available to HR.
 
-Open **Dashboard** to compare casual leave, care leave and comp-off for any date. The team bars show total days used divided by total days earned in the Indian financial year. Expand **Expired comp-off** for unused amounts and open a person's details for earning and expiry dates. Staff balances include valid carry-forward credits and corrections. On phones, choose a leave type above the staff table. Add `?view=dashboard` to the deployment URL to link straight to this view.
+Open **Leaves dashboard** to compare Casual Leave, Care Leave and comp-off for any date. The team bars show total days used divided by total days earned in the Indian financial year. Expand **Expired comp-off** for unused amounts and open a person's details for earning and expiry dates. Staff balances include valid carry-forward credits and corrections. On phones, choose a leave type above the staff table. Add `?view=dashboard` to the deployment URL to link straight to this view.
 
 **Team** shows joining dates, birthdays and anniversaries. HR can expand **Inactive** at the bottom to open former staff records. **Instructions** explains daily entries, leave and comp-off using the current rules. Check-in and check-out accept compact or punctuated times such as `1930`, `19:30` or `7.30 pm`. The editor displays all three as `7:30 pm` in India time.
 
@@ -49,15 +55,15 @@ Autosave groups nearby keystrokes for each date. Pending edits survive date chan
 
 ## Leave, comp-off and email
 
-Care Leave accrues monthly from joining. Casual Leave accrues after probation. HR maintains annual allowances, joining dates, hard thresholds, holidays and effective dates. Saved historical earnings retain the rule applied to them. Staff can enter full or half days of leave. The shared team Dashboard is HR's month-end report.
+Care Leave accrues monthly from joining. Casual Leave accrues after probation. HR maintains annual allowances, joining dates, hard thresholds, holidays and effective dates. Saved historical earnings retain the rule applied to them. Staff can enter full or half days of leave. The shared Leaves dashboard is HR's month-end report.
 
 A booking uses the oldest eligible comp-off credits on the leave date. Credits retain their original 60-day window across 1 April. New earnings settle earlier shortfalls before becoming available. A correction to a full day restores the exact unused part of the original credits. HR can adjust balances and correct credit or settlement allocations. The ledger, entries, audit records and notification request are committed together.
 
-Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. On the first of the month, each active staff member receives their dated balances with replies directed to HR. The HR screen shows delivery state. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
+Welcome emails include the new employee's link and copy the configured supervisors and recipients. A booking beyond available credit queues a notice to the employee and HR with the before and after balances. The scheduled mail worker processes notices every five minutes. By default, monthly balances are queued for active staff from 9 am IST on the first of each month. HR can change or disable the schedule in Automation. Replies go to HR. In HR, open **Email delivery** to send welcome, summary or annual opening emails to selected staff or everyone. Automation sets the joining delay, monthly day, April day and India time. Under Email bodies, HR can personalise the welcome and summary messages. History shows each delivery and its status. If an email provider call is interrupted after a message might have left, HR checks Sent mail before retrying it.
 
-## Download an Excel timesheet
+## Export a timesheet
 
-In a person's calendar, choose a **Financial year** and select **Download Excel**. Anyone with access to that calendar can download its April to March workbook. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
+In a person's calendar, choose the financial year beside the account menu. Open **Export** and choose Excel (.xlsx) or PDF (.pdf). Anyone with access to the timesheet can export that financial year. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
 
 ## View or restore a backup
 

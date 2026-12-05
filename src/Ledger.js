@@ -123,6 +123,13 @@ function dayEvent_(day, date, policy, holiday, oldEvent) {
   if (oldEvent && oldEvent.settlePlan !== undefined) ev.settlePlan = oldEvent.settlePlan;
   return ev;
 }
+function probationEnd_(person, rule) {
+  return person.probationEnd || (person.joined ? addMonths_(person.joined, rule.probationMonths) : '');
+}
+function employmentType_(person, rule, date) {
+  if (!person.active) return 'inactive';
+  return date < probationEnd_(person, rule) ? 'probation' : 'active';
+}
 function entitlements_(person, policy, date) {
   const out = { casual: 0, care: 0 };
   if (!person.joined || person.joined > date) return out;
@@ -136,7 +143,7 @@ function entitlements_(person, policy, date) {
   ) {
     const config = policyFor_(policy, m);
     out.care += config.careAnnual / 12;
-    if (m >= addMonths_(person.joined, config.probationMonths)) out.casual += config.casualAnnual / 12;
+    if (m >= probationEnd_(person, config)) out.casual += config.casualAnnual / 12;
   }
   return out;
 }

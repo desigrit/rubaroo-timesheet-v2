@@ -8,6 +8,8 @@ test('one shared address opens the signed-in timesheet, and the date stays visib
   for (const account of ['staff-one', 'staff-two']) {
     await page.goto('/?as=' + account);
     await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+    await page.getByRole('navigation').getByRole('button', { name: 'My timesheet' }).click();
     await expect(page.getByRole('heading', { name: 'My timesheet' })).toBeVisible();
     await expect(page.getByLabel('Google account, ' + account + '@example.org')).toBeVisible();
     const recorded = page.locator('.sheet [data-date="2026-12-01"][data-field="checkIn"]');
@@ -31,7 +33,7 @@ test('one shared address opens the signed-in timesheet, and the date stays visib
   await expect(page.locator('#jump + time')).toHaveText('1 Dec 2026');
   await page.goto('/?as=owner');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Leave dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
 });
 
 test('a long dialog keeps its X in reach, restores focus, and allows a pending autosave to finish', async ({
@@ -144,7 +146,7 @@ test('closing an edit conflict or a delivery review with X or Escape leaves its 
     }
     return route.continue();
   });
-  await page.goto('/?as=staff-two');
+  await page.goto('/?as=staff-two&view=sheet');
   await page.locator('.sheet [data-date="2026-12-09"][data-field="activities"]').fill('My update');
   const review = page.getByRole('button', { name: 'Review edits' });
   await review.click();
@@ -159,6 +161,7 @@ test('closing an edit conflict or a delivery review with X or Escape leaves its 
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
   await page.getByRole('button', { name: 'Email delivery', exact: true }).click();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
   const delivery = page.getByRole('button', { name: 'Review delivery' });
   await delivery.click();
   const confirmation = page.getByRole('dialog', { name: 'Check sent mail' });
@@ -188,7 +191,7 @@ test('team and HR stay within the phone viewport and monthly leave details stay 
   await page.getByRole('button', { name: 'Show recent changes' }).click();
   await expect(page.getByRole('region', { name: 'Correction history records' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Leaves dashboard', exact: true }).click();
   const details = page.getByRole('button', { name: /Balance details for/ }).first();
   await details.click();
   const dialog = page.getByRole('dialog');

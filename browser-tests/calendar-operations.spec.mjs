@@ -24,7 +24,7 @@ test('a missing month callback recovers once and accepts the previous year-list 
     delete payload.result.years;
     await route.fulfill({ json: payload });
   });
-  await page.goto('/?as=staff-one');
+  await page.goto('/?as=staff-one&view=sheet');
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
   await page.clock.install();
   try {
@@ -50,7 +50,7 @@ test('a calendar with two missing replies offers a working retry', async ({ page
     await held;
     await route.abort();
   });
-  await page.goto('/?as=staff-two');
+  await page.goto('/?as=staff-two&view=sheet');
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
   await page.clock.install();
   try {
@@ -74,7 +74,7 @@ test('first calendar uses one request, a revisited month is immediate, leave tag
   page.on('request', (r) => {
     if (r.url().endsWith('/api')) reads.push(r.postDataJSON().method);
   });
-  await page.goto('/?as=staff-two');
+  await page.goto('/?as=staff-two&view=sheet');
   await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
   expect(reads).toEqual(['bootstrap']);
   await page.getByRole('button', { name: 'Previous month' }).click();
@@ -98,7 +98,7 @@ test('first calendar uses one request, a revisited month is immediate, leave tag
 test('March financial-year banner and HR calendar work on desktop and mobile', async ({ page }) => {
   await mkdir('test-results/screens', { recursive: true });
   const url = 'http://127.0.0.1:4174/';
-  await page.goto(url + '?as=staff-one');
+  await page.goto(url + '?as=staff-one&view=sheet');
   await expect(page.getByRole('heading', { name: 'March 2027' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Financial year reminder' })).toBeHidden();
   await page.goto(url + '?as=owner');
@@ -149,7 +149,7 @@ test('March financial-year banner and HR calendar work on desktop and mobile', a
   await expect(page.locator('.year-state')).toHaveAttribute('data-state', 'confirmed');
   await page.locator('.year-state').screenshot({ path: 'test-results/screens/reviewed-state.png' });
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Leave dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
   await expect(review).toBeHidden();
   await page.goto(url + '?as=staff-one&date=2027-08-15');
   await expect(page.locator('.mobile-form')).toContainText('Independence Day');

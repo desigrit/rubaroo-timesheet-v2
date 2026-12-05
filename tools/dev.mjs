@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { lib } from './harness.mjs';
 import { platform } from './mock-platform.mjs';
@@ -40,6 +41,27 @@ for (const [d, fields] of [
     'staff-one@example.org'
   );
 }
+ctx.meetings = (_actor, day) => ({
+  state: 'ready',
+  events: [{ title: 'Programme planning', start: day + 'T10:00:00+05:30', end: day + 'T10:30:00+05:30' }]
+});
+ctx.writeLeaveCalendar = () => ({
+  status: 200,
+  data: { htmlLink: 'https://calendar.google.com/calendar/event?eid=demo' }
+});
+ctx.pdf = (html) => {
+  const render = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      "import {chromium} from '@playwright/test';import {readFileSync} from 'node:fs';const browser=await chromium.launch();try{const p=await browser.newPage();await p.setContent(readFileSync(0,'utf8'));process.stdout.write((await p.pdf({preferCSSPageSize:true})).toString('base64'));}finally{await browser.close();}"
+    ],
+    { input: html, encoding: 'utf8', timeout: 25000, maxBuffer: 15000000 }
+  );
+  if (render.status !== 0) throw Error('The development PDF renderer is unavailable.');
+  return render.stdout;
+};
 ctx.url = 'http://127.0.0.1:' + (process.env.PORT || 4173) + '/';
 lib.backUpTimesheet();
 const html = (await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')).replaceAll(

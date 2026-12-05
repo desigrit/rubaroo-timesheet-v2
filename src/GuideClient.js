@@ -64,8 +64,8 @@ function renderInstructions() {
         'Type 1930. Your timesheet will read it as 7:30 pm.'
       ],
       steps: [
-        'Open My timesheet. It starts on today’s date in India. On a phone, tap the date. On a laptop, type straight into the calendar or open the day editor.',
-        'Enter your check-in, check-out and activities. Reflections are optional. For evening hours, add pm or use the 24-hour clock. Look for “All changes saved” before you close.',
+        'Home opens on today’s date in India. Open My timesheet to edit another date. On a phone, tap the date. On a laptop, type straight into the calendar or open the day editor.',
+        'Enter your check-in, check-out and activities. Use + beside a meeting to add it to your activities. Reflections are optional. For evening hours, add pm or use the 24-hour clock. Look for “All changes saved” before you close.',
         'Catching up? Use Previous month, Next month or the date picker. On a laptop, Ctrl + Enter moves to the same field on the next date.'
       ]
     },
@@ -79,9 +79,9 @@ function renderInstructions() {
         'Pick Friday, then choose the half-day leave option.'
       ],
       steps: [
-        'On the date you take leave, choose the leave type and a full or half day. You enter your own leave. HR can correct a past booking.',
-        `The annual allowances are ${p.casualAnnual} days of casual leave and ${p.careAnnual} days of care leave. Casual leave starts after ${p.probationMonths} months of probation.`,
-        'Plan a single day of casual leave or comp-off at least three working days ahead. Allow six working days for two consecutive comp-off days. Agree longer absences with HR. For emergency care leave, tell your supervisor as soon as you can.'
+        'On the date you take leave, choose the leave type and a full or half day. You can add saved leave to the HR Leave calendar. HR can correct a past booking.',
+        `The annual allowances are ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave. Casual Leave starts after ${p.probationMonths} months of probation. Other leave types are available during probation. HR reviews excess leave monthly during this period.`,
+        'Plan a single day of Casual Leave or comp-off at least three working days ahead. Allow six working days for two consecutive comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor as soon as you can.'
       ]
     },
     {
@@ -95,7 +95,7 @@ function renderInstructions() {
       ],
       steps: [
         `Working on a weekend or an organisation holiday earns half a day from ${hours(p.halfMinutes)} and a full day from ${hours(p.fullMinutes)}. On a normal working day, a residential workshop of at least ${hours(p.residentialMinutes)} earns half a day.`,
-        `A credit stays usable through the date ${p.expiryDays} days after you earned it. Open Dashboard to see which credits expired unused.`,
+        `A credit stays usable through the date ${p.expiryDays} days after you earned it. Open Leaves dashboard to see which credits expired unused.`,
         'If you book more than you have, the full booking goes through. You and HR receive an email. New earnings settle the negative balance automatically. HR can correct how credits were used.'
       ]
     },
@@ -110,8 +110,8 @@ function renderInstructions() {
       ],
       steps: [
         'Team lists colleagues’ timesheets, joining dates, birthdays and anniversaries. All active staff can view each other’s timesheets and leave balances, including negative comp-off.',
-        'For a balance on a particular date, open Dashboard, choose “As of” and open Details beside a name. The financial year runs from 1 April to 31 March.',
-        'For older entries, open the person’s timesheet and choose the financial year. Download Excel gives you their workbook for that year.'
+        'For a balance on a particular date, open Leaves dashboard, choose “As of” and open Details beside a name. The financial year runs from 1 April to 31 March.',
+        'For older entries, open the person’s timesheet and choose the financial year. Choose Export for an Excel workbook or PDF of that financial year.'
       ]
     }
   ];

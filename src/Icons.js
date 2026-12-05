@@ -1,5 +1,6 @@
 // A single 24-unit grid and stroke weight keeps small toolbar and navigation icons aligned.
 const iconPaths = {
+  home: '<path d="m2.5 10 9.5-7.5 9.5 7.5M5 9v11h5v-6h4v6h5V9"/>',
   sheet:
     '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h3m3 0h2m-8 3h3"/>',
   team: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>',

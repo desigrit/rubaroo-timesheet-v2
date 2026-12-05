@@ -205,8 +205,25 @@ function firestore_(project, generation = '', staging = false) {
       }
       return rows;
     },
-    recent(col, field, limit) {
-      return query(col, { orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit });
+    recent(col, field, limit, cursor) {
+      return query(col, {
+        orderBy: [
+          { field: { fieldPath: field }, direction: 'DESCENDING' },
+          { field: { fieldPath: '__name__' }, direction: 'DESCENDING' }
+        ],
+        limit,
+        ...(cursor
+          ? {
+              startAt: {
+                values: [
+                  wire_(cursor.created),
+                  { referenceValue: root + '/' + physical(col + '/' + cursor.id) }
+                ],
+                before: false
+              }
+            }
+          : {})
+      });
     },
     page(col, token, readTime, limit) {
       const size = limit || 100;

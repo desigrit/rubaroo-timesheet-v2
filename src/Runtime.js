@@ -35,6 +35,8 @@ function runtime_() {
   };
 }
 function doGet(e) {
+  if (e?.parameter?.state && (e.parameter.code || e.parameter.error))
+    return finishCalendarConsent_(e.parameter);
   const view =
     typeof RUBAROO_HTML_ === 'string'
       ? HtmlService.createHtmlOutput(RUBAROO_HTML_)
@@ -61,7 +63,7 @@ function accountReturn_(deployment, params = {}) {
   )
     throw Error('Configure the Workspace web app URL in APP_URL.');
   const q = [];
-  if (['dashboard', 'instructions', 'team', 'admin'].includes(params.view))
+  if (['home', 'sheet', 'dashboard', 'instructions', 'team', 'admin'].includes(params.view))
     q.push('view=' + params.view);
   if (/^[\w-]{1,150}$/.test(params.employee || ''))
     q.push('employee=' + encodeURIComponent(params.employee));
@@ -82,19 +84,35 @@ function rpc(method, params) {
     const call = appService_(ctx);
     try {
       const invoke = () => call(method, params);
-      const result =
-        method === 'person'
-          ? restoreLock_(() => {
-              if (
-                (PropertiesService.getScriptProperties().getProperty('ACTIVE_GENERATION') || '') !==
-                ctx.generation
-              )
-                changed();
-              return invoke();
-            })
-          : invoke();
+      const result = [
+        'person',
+        'sendEmail',
+        'emailSettings',
+        'leaveCalendarEvent',
+        'setLeaveCalendar'
+      ].includes(method)
+        ? restoreLock_(() => {
+            if (
+              (PropertiesService.getScriptProperties().getProperty('ACTIVE_GENERATION') || '') !==
+              ctx.generation
+            )
+              changed();
+            return invoke();
+          })
+        : invoke();
       if (
-        ['saveDay', 'finance', 'financialYear', 'policy', 'person', 'retryMail'].includes(method) &&
+        [
+          'saveDay',
+          'finance',
+          'financialYear',
+          'policy',
+          'person',
+          'retryMail',
+          'sendEmail',
+          'emailSettings',
+          'leaveCalendarEvent',
+          'setLeaveCalendar'
+        ].includes(method) &&
         (PropertiesService.getScriptProperties().getProperty('ACTIVE_GENERATION') || '') !==
           ctx.generation
       )
@@ -209,22 +227,14 @@ function buildSummaries_(ctx, date) {
 }
 function monthlySummaries_() {
   const ctx = runtime_();
-  buildSummaries_(ctx, monthStart_(ctx.today()));
+  if (!ctx.db.get('ops/restoreFence'))
+    calendarEmails_(ctx, mailSettings_(ctx.db), ctx.db.get('config/roster').value.people);
 }
-function mailContent_(ctx, m, p) {
+function mailContent_(ctx, m, p, settings) {
   const app = ctx.url || '',
     opening = 'Hello ' + p.name + ',\n\n';
   const link = app + '?employee=' + encodeURIComponent(p.id),
     days = (n) => n + ' ' + (Math.abs(n) === 1 ? 'day' : 'days');
-  if (m.kind === 'welcome')
-    return {
-      subject: 'Your Rubaroo timesheet is ready',
-      body:
-        opening +
-        'Open your timesheet to record your hours, activities and leave. Your entries save as you type.\n\n' +
-        link +
-        '\n\nRubaroo People Team'
-    };
   if (m.kind === 'shortfall')
     return {
       subject: 'Comp-off exceeds the available balance',
@@ -243,39 +253,22 @@ function mailContent_(ctx, m, p) {
         '&date=' +
         m.date
     };
-  const balances = m.balances,
-    rows = [
-      ['casual', 'Casual Leave'],
-      ['care', 'Care Leave'],
-      ['comp', 'Comp-off']
-    ].map(([k, name]) => {
-      const d = balances.detail?.[k];
-      return (
-        name +
-        ': ' +
-        days(balances[k]) +
-        ' available' +
-        (d ? ' (' + d.earned + ' earned, ' + d.used + ' used this financial year)' : '')
-      );
-    });
-  return {
-    subject: 'Your Rubaroo leave summary for ' + indiaDate_(m.date, { month: 'long', year: 'numeric' }),
-    body:
-      opening +
-      'Your leave balances on ' +
-      indiaDate_(m.date) +
-      '\n\n' +
-      rows.join('\n') +
-      '\n\n' +
-      link +
-      '\n\nReply to the People Team if an entry needs a correction.'
-  };
+  return templateMessage_(ctx, m, p, settings || mailSettings_(ctx.db));
 }
 function dispatchNotices_() {
   const ctx = runtime_(),
     db = ctx.db,
     roster = db.get('config/roster').value.people;
   if (db.get('ops/restoreFence')) return;
+  const settings = mailSettings_(db);
+  calendarEmails_(ctx, settings, roster);
+  for (const r of db.where('mail', 'state', 'scheduled', 200)) {
+    const p = roster.find((p) => p.id === r.value.employee);
+    if (!p?.active || !settings.welcome.enabled)
+      db.commit([put_(r.path, { ...r.value, state: 'skipped' }, r)]);
+    else if (welcomeTime_(p, settings.welcome) <= ctx.now())
+      db.commit([put_(r.path, { ...r.value, state: 'pending' }, r)]);
+  }
   // An interrupted provider call has an unknown delivery outcome. Review Sent mail
   // before a human retries it; an automatic retry could send a duplicate.
   for (const r of db.where('mail', 'state', 'sending', 30))
@@ -285,7 +278,11 @@ function dispatchNotices_() {
   for (const row of db.where('mail', 'state', 'pending', 25)) {
     const m = row.value,
       p = roster.find((x) => x.id === m.employee);
-    if (!p || (!p.active && m.kind !== 'shortfall')) {
+    if (
+      !p ||
+      (!p.active && m.kind !== 'shortfall') ||
+      (m.origin !== 'manual' && settings[m.kind]?.enabled === false)
+    ) {
       db.commit([put_(row.path, { ...m, state: 'skipped' }, row)]);
       continue;
     }
@@ -302,7 +299,7 @@ function dispatchNotices_() {
       throw e;
     }
     const claimed = db.get(row.path),
-      content = mailContent_(ctx, m, p);
+      content = mailContent_(ctx, m, p, settings);
     try {
       const args = {
         to: recipients.join(','),

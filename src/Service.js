@@ -216,6 +216,9 @@ function appService_(ctx) {
       updated: v.updated,
       version: v.version,
       assignedCarryDate: !!v.sources?.some((source) => source.assignedCarryDate === v.date),
+      calendarEvent: v.calendarEvent
+        ? { link: v.calendarEvent.link, leave: v.calendarEvent.leave }
+        : null,
       reconstructed: !!v.sources && !v.allocationVerified
     };
   }
@@ -266,7 +269,11 @@ function appService_(ctx) {
       labels,
       editable: actor.id === person.id || hr_(actor),
       types: policyFor_(settings, first).types,
-      versions: settings.versions.map((v) => ({ from: v.from, types: v.types })),
+      versions: settings.versions.map((v) => ({
+        from: v.from,
+        types: v.types,
+        casualFrom: probationEnd_(person, v)
+      })),
       fiscalYear: fiscal_(first),
       ...(a.window === true
         ? {
@@ -323,6 +330,15 @@ function appService_(ctx) {
     const values = normalDay_(next);
     const settings = settings_().value,
       policy = policyFor_(settings, date);
+    if (
+      values.leave !== before.leave &&
+      values.leave.startsWith('casual:') &&
+      date < probationEnd_(person, policy)
+    )
+      problem_(
+        'invalid',
+        'Casual Leave is available from ' + indiaDate_(probationEnd_(person, policy)) + '.'
+      );
     if (
       values.leave !== before.leave &&
       values.leave &&
@@ -502,13 +518,24 @@ function appService_(ctx) {
       problem_('forbidden', 'Only an owner can change an owner account.');
     if (input.hasTimesheet !== undefined && typeof input.hasTimesheet !== 'boolean')
       problem_('invalid', 'Choose whether the account has an employee timesheet.');
+    if (
+      input.employmentType !== undefined &&
+      !['active', 'probation', 'inactive'].includes(input.employmentType)
+    )
+      problem_('invalid', 'Choose a valid employee type.');
+    const active =
+      typeof input.active === 'boolean' && input.active !== old?.active
+        ? input.active
+        : input.employmentType
+          ? input.employmentType !== 'inactive'
+          : input.active !== false;
     const person = {
       id,
       email,
       role,
       hasTimesheet: input.hasTimesheet ?? old?.hasTimesheet ?? true,
       name,
-      active: input.active !== false,
+      active,
       joined: isoDate_(input.joined),
       position: cleanText_(input.position || '', 100, 'Position'),
       supervisor: cleanText_(input.supervisor || '', 250, 'Supervisors'),
@@ -516,9 +543,20 @@ function appService_(ctx) {
       mentor: cleanText_(input.mentor || '', 100, 'Mentor'),
       birthday: input.birthday ? isoDate_(input.birthday) : '',
       anniversary: input.anniversary ? isoDate_(input.anniversary) : '',
-      ended: input.active === false ? isoDate_(input.ended || old?.ended || today) : '',
+      ended: !active ? isoDate_(input.ended || old?.ended || today) : '',
       revision: (old?.revision || 0) + 1
     };
+    const rule = policyFor_(settings_().value, today);
+    if (old?.probationEnd) person.probationEnd = old.probationEnd;
+    if (input.employmentType === 'probation') {
+      person.probationEnd = input.probationEnd
+        ? isoDate_(input.probationEnd)
+        : probationEnd_(person, rule);
+      if (person.probationEnd <= today || person.probationEnd < person.joined)
+        problem_('invalid', 'Choose the first day after probation, later than today.');
+    } else if (input.employmentType === 'active' && today < probationEnd_(person, rule)) {
+      person.probationEnd = today < person.joined ? person.joined : today;
+    }
     if (person.ended && person.ended < person.joined)
       problem_('invalid', 'The leaving date precedes the joining date.');
     for (const s of person.supervisor.split(',').map(email_).filter(Boolean))
@@ -542,30 +580,14 @@ function appService_(ctx) {
       person.active &&
       person.hasTimesheet &&
       !db.get('mail/welcome~' + id)
-    )
-      writes.push(
-        put_(
-          'mail/welcome~' + id,
-          {
-            kind: 'welcome',
-            employee: id,
-            recipients: [email],
-            cc: [
-              ...new Set(
-                person.supervisor
-                  .split(',')
-                  .concat(ctx.cc || [])
-                  .map(email_)
-                  .filter((x) => x && x !== email)
-              )
-            ],
-            state: 'pending',
-            created: ctx.now(),
-            attempts: 0
-          },
-          null
-        )
-      );
+    ) {
+      const settings = mailSettings_(db);
+      if (settings.welcome.enabled) {
+        const notice = emailNotice_(ctx, 'welcome', person, today, null);
+        if (welcomeTime_(person, settings.welcome) > ctx.now()) notice.state = 'scheduled';
+        writes.push(put_('mail/welcome~' + id, notice, null));
+      }
+    }
     db.commit(writes);
     return { ok: true, id };
   }
@@ -727,6 +749,14 @@ function appService_(ctx) {
       return {
         actor: { ...peoplePublic_(actor), role: actor.role, email: actor.email },
         today,
+        serverNow: ctx.now(),
+        years: [
+          ...new Set([
+            fiscal_(today),
+            ...Object.keys(s.financialYears || {}).map(Number),
+            ...people.filter((p) => p.active || hr_(actor)).flatMap((p) => p.years || [])
+          ])
+        ],
         generation: ctx.generation || '',
         appUrl: ctx.url,
         people: people
@@ -752,6 +782,27 @@ function appService_(ctx) {
           : {}),
         domain: ctx.domain
       };
+    }
+    if (method === 'calendarIdentity') return { email: actor.email };
+    if (method === 'meetings') return personalMeetings_(ctx, actor, a);
+    if (method === 'leaveCalendarEvent')
+      return hrCalendarEvent_(
+        ctx,
+        actor,
+        listPerson_(people, a.employee, actor),
+        a.date,
+        s,
+        a.remove === true
+      );
+    if (method === 'setLeaveCalendar') {
+      reqHR_(actor);
+      const calendar = cleanText_(a.calendar || '', 250, 'HR calendar ID').trim();
+      if (!fieldEmail_(calendar))
+        problem_('invalid', 'Enter the Google Calendar ID from Integrate calendar.');
+      if ((s.leaveCalendar || HR_LEAVE_CALENDAR_) !== a.base)
+        problem_('conflict', 'HR changed this calendar. Reopen settings.');
+      db.commit([put_('config/policy', { ...s, leaveCalendar: calendar }, org)]);
+      return { calendar };
     }
     if (method === 'month') return month_(a, actor, people, s, loaded);
     if (method === 'exportTimesheet') {
@@ -783,7 +834,7 @@ function appService_(ctx) {
           ];
         })
       );
-      return {
+      const report = {
         name: p.name,
         year,
         rows,
@@ -791,6 +842,16 @@ function appService_(ctx) {
           Object.entries(s.holidays).filter(([date]) => date >= start && date <= end)
         )
       };
+      if (a.format === 'pdf') {
+        const html = exportPdf_(report);
+        const pdf = ctx.pdf
+          ? ctx.pdf(html)
+          : Utilities.base64Encode(
+              Utilities.newBlob(html, 'text/html', 'timesheet.html').getAs('application/pdf').getBytes()
+            );
+        return { name: p.name, pdf };
+      }
+      return report;
     }
     if (method === 'saveDay') return saveDay_(a, actor, people);
     if (method === 'dashboard') {
@@ -833,22 +894,24 @@ function appService_(ctx) {
     if (method === 'admin') {
       reqHR_(actor);
       return {
-        people,
+        people: people.map((p) => ({
+          ...p,
+          employmentType: employmentType_(p, policyFor_(s, today), today),
+          casualFrom: probationEnd_(p, policyFor_(s, today))
+        })),
         settings: s,
         yearReminder: yearReminder_(s, today),
-        mail: db.recent('mail', 'created', 80).map((x) => ({
-          id: x.path.split('/')[1],
-          kind: x.value.kind,
-          state: x.value.state,
-          date: x.value.created,
-          employee: x.value.employee
-        })),
+        emailSettings: mailSettings_(db),
+        mail: db.recent('mail', 'created', 31).map(mailHistoryRow_),
+        leaveCalendar: s.leaveCalendar || HR_LEAVE_CALENDAR_,
         backup: (db.get('ops/backup') || {}).value || null,
         backupUrl: ctx.backupFolder
           ? 'https://drive.google.com/drive/folders/' + encodeURIComponent(ctx.backupFolder)
           : ''
       };
     }
+    if (['sendEmail', 'emailSettings', 'emailHistory'].includes(method))
+      return emailAction_(ctx, method, a, actor, people, s);
     if (method === 'person') return editPerson_(a, actor, roster);
     if (method === 'sourceWorkbooks') {
       reqHR_(actor);

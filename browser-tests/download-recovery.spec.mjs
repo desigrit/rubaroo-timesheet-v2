@@ -10,7 +10,8 @@ test('staff download a colleague’s selected financial year as an Excel workboo
   const app = page.frameLocator('iframe[title="Timesheet"]');
   await expect(app.getByText('View only', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
-  await app.getByRole('button', { name: 'Download Excel' }).click();
+  await app.locator('#export-menu summary').click();
+  await app.getByRole('button', { name: 'Excel (.xlsx)' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('Workshop Coordinator - Timesheet FY 2026-27.xlsx');
   const target = info.outputPath('staff-workbook.xlsx');
@@ -55,7 +56,7 @@ test('HR downloads a backup, uploads it, reviews verification, and explicitly re
   await expect(confirm).toBeVisible();
   await confirm.click();
   await page.getByRole('link', { name: 'Open restored timesheet' }).click();
-  await expect(page.getByRole('heading', { name: 'My timesheet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   await page.goto(base + '?as=staff-one&date=2026-12-01');
   await expect(page.locator('.sheet [data-date="2026-12-01"][data-field="activities"]')).toContainText(
     'Planned the December programme.'

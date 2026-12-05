@@ -3,7 +3,14 @@
 // This runs in the document head, before the signed-in user's first paint.
 const appearance_ = (() => {
   const modes = ['system', 'light', 'dark'];
-  const palettes = { rubaroo: 'Rubaroo', gulmohar: 'Gulmohar', jamun: 'Jamun' };
+  const palettes = {
+    rubaroo: 'Rubaroo',
+    gulmohar: 'Gulmohar',
+    jamun: 'Jamun',
+    pride: 'Pride',
+    monsoon: 'Monsoon',
+    marigold: 'Marigold'
+  };
   const defaults = { mode: 'system', palette: 'rubaroo' };
   const media = matchMedia('(prefers-color-scheme: dark)');
   let owner,
@@ -17,6 +24,8 @@ const appearance_ = (() => {
       preference.mode === 'system' ? (media.matches ? 'dark' : 'light') : preference.mode;
     for (const radio of document.querySelectorAll('input[data-appearance]'))
       radio.checked = preference[radio.dataset.appearance] === radio.value;
+    const paletteName = document.getElementById('palette-name');
+    if (paletteName) paletteName.textContent = palettes[preference.palette];
     const note = document.getElementById('appearance-note');
     if (note)
       note.textContent = persistent

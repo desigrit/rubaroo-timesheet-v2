@@ -5,7 +5,7 @@ const file = (d) => '[data-date="' + d + '"]',
 test('staff can reach the Google account chooser from their profile and the blocked-access screen', async ({
   page
 }) => {
-  await page.goto('/?as=staff-two');
+  await page.goto('/?as=staff-two&view=sheet');
   const profile = page.getByLabel('Google account, staff-two@example.org');
   await profile.click();
   await expect(page.locator('#account-email')).toHaveText('staff-two@example.org');
@@ -33,7 +33,7 @@ test('staff can reach the Google account chooser from their profile and the bloc
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
 });
 test('laptop edits two days automatically and opens the selected day in one click', async ({ page }) => {
-  await page.goto('/?as=staff-one');
+  await page.goto('/?as=staff-one&view=sheet');
   await expect(page.locator('[data-row="2026-12-04"]')).toHaveClass(/selected/);
   await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
   await expect(cell(page, '2026-12-01', 'checkOut')).toHaveValue('4:30 pm');
@@ -58,7 +58,7 @@ test('mobile expands a day, preserves a draft through a failed network save, and
   page
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?as=staff-one');
+  await page.goto('/?as=staff-one&view=sheet');
   await expect(page.locator('[data-expand="2026-12-04"]')).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await page.locator('[data-expand="2026-12-02"]').click();
@@ -90,7 +90,7 @@ test('mobile expands a day, preserves a draft through a failed network save, and
   expect(Math.abs((await midmonth.boundingBox()).y - before.y)).toBeLessThan(4);
 });
 test('colleagues have a read-only view, HR has access to corrections and roster', async ({ page }) => {
-  await page.goto('/?as=staff-two');
+  await page.goto('/?as=staff-two&view=sheet');
   await page.getByRole('button', { name: 'Team', exact: true }).click();
   await page.getByRole('button', { name: 'Workshop Coordinator' }).click();
   await expect(page.locator('h1')).toContainText('Workshop Coordinator');
@@ -102,8 +102,8 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await expect(page.getByText('All changes saved', { exact: true })).toBeHidden();
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
   await expect(page.locator('[data-row="2026-12-01"] .cout')).toHaveText('4:30 pm');
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Leave dashboard' })).toBeVisible();
+  await page.getByRole('button', { name: 'Leaves dashboard', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Comp-off', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();
@@ -112,7 +112,7 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
 test('a partial clock edit survives reload and a compact 24-hour time saves in 12-hour format', async ({
   page
 }) => {
-  await page.goto('/?as=staff-one');
+  await page.goto('/?as=staff-one&view=sheet');
   const time = cell(page, '2026-12-01', 'checkOut');
   await time.fill('19:');
   await time.press('Tab');

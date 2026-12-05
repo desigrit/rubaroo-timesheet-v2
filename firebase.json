@@ -1,1 +1,12 @@
-{"firestore":{"rules":"firestore.rules"}}
+{
+  "firestore": { "rules": "firestore.rules" },
+  "hosting": {
+    "site": "rubaroo-timesheet",
+    "public": "hosting",
+    "redirects": [
+      { "source": "/", "destination": "https://script.google.com/a/macros/rubaroo.org/s/AKfycbxtiwnEUKsW_04R1BfQJVDrcabfgqEuYn5NPPlwcv_4sP3miZLx14cVB3KZn4nJZJShhg/exec", "type": 302 },
+      { "source": "/timesheet", "destination": "https://script.google.com/a/macros/rubaroo.org/s/AKfycbxtiwnEUKsW_04R1BfQJVDrcabfgqEuYn5NPPlwcv_4sP3miZLx14cVB3KZn4nJZJShhg/exec", "type": 302 },
+      { "source": "/instructions", "destination": "https://script.google.com/a/macros/rubaroo.org/s/AKfycbxtiwnEUKsW_04R1BfQJVDrcabfgqEuYn5NPPlwcv_4sP3miZLx14cVB3KZn4nJZJShhg/exec?view=instructions", "type": 302 }
+    ]
+  }
+}

@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en-IN">
-<head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rubaroo Timesheet</title><link rel="icon" href="https://www.rubaroo.org/img/favicon.ico"><?!= include_('Styles'); ?></head>
+<html lang="en-IN" data-viewer="__RUBAROO_VIEWER__">
+<head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rubaroo Timesheet</title><link rel="icon" href="https://www.rubaroo.org/img/favicon.ico"><?!= include_('Appearance'); ?><?!= include_('Styles'); ?></head>
 <body data-launch-route="__RUBAROO_ROUTE__">
 <header><a href="#" id="brand" aria-label="My Rubaroo timesheet"><img class="brandmark" src="__RUBAROO_LOGO__" width="52" height="52" alt="Rubaroo"><span class="product">Timesheet</span></a>
 <nav id="tabs" aria-label="Main" hidden><button data-page="sheet" aria-current="page">My timesheet</button><button data-page="team">Team</button><button data-page="dashboard">Dashboard</button><button data-page="instructions">Instructions</button><button data-page="admin" hidden>HR</button></nav>
 <div id="account">
+  <button type="button" id="appearance-trigger" class="icon-button" aria-label="Appearance settings" title="Appearance settings" aria-haspopup="dialog" hidden></button>
   <a id="google-sign-in" href="https://accounts.google.com/AccountChooser?continue=__RUBAROO_ACCOUNT_RETURN__" target="_top">Sign in with Google</a>
   <details id="account-menu" hidden>
-    <summary aria-label="Google account"><span id="account-avatar" aria-hidden="true"></span><span id="account-name"></span><span aria-hidden="true">▾</span></summary>
+    <summary aria-label="Google account"><span id="account-avatar" aria-hidden="true"></span><span id="account-name"></span></summary>
     <div class="account-panel"><strong id="account-full-name"></strong><span id="account-email"></span><a id="switch-account" href="https://accounts.google.com/AccountChooser?continue=__RUBAROO_ACCOUNT_RETURN__" target="_blank" rel="noopener">Switch Google account</a></div>
   </details>
 </div></header>

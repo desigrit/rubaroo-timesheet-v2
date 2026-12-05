@@ -7,6 +7,8 @@ const root = fileURLToPath(new URL('../', import.meta.url)),
 await mkdir(out, { recursive: true });
 const read = (f) => readFile(path.join(root, f), 'utf8');
 const write = (f, v) => writeFile(path.join(out, f), v);
+const appearance = '<script>' + (await read('src/Appearance.js')) + '</script>';
+await write('Appearance.html', appearance);
 const modules = [
   'LocalTime',
   'Ledger',
@@ -27,9 +29,10 @@ const index = (await read('src/Index.html')).replace(
 await write('Index.html', index);
 await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
+  iconSource = await read('src/Icons.js'),
   admin = (await read('src/AdminClient.js')) + '\n' + (await read('src/BackupClient.js')),
   dashboard = await read('src/DashboardClient.js'),
-  team = await read('src/TeamClient.js'),
+  team = (await read('src/TeamClient.js')) + '\n' + (await read('src/GuideClient.js')),
   zip =
     '/*\n' +
     (await read('node_modules/fflate/LICENSE')) +
@@ -43,6 +46,7 @@ const autosave = await read('src/Autosave.js'),
     (await read('src/LocalTime.js')) +
     '\n' +
     (await read('src/Client.js'))
+      .replace('__ICON_CODE__', () => iconSource)
       .replace('__ADMIN_CODE__', () => admin)
       .replace('__TEAM_CODE__', () => team)
       .replace('__DASHBOARD_CODE__', () => dashboard);
@@ -61,6 +65,7 @@ for (const k of [
   if (process.env['RUBAROO_' + k]) config[k] = process.env['RUBAROO_' + k];
 await write('Installation.gs', 'const INSTALLATION_ = ' + JSON.stringify(config, null, 2) + ';\n');
 const parts = {
+  Appearance: appearance,
   Styles: await read('src/Styles.html'),
   Autosave: '<script>' + autosave + '</script>',
   Client: '<script>' + client + '</script>'

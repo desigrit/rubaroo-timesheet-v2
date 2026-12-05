@@ -44,6 +44,7 @@ function doGet(e) {
   view.setContent(
     view
       .getContent()
+      .replace('__RUBAROO_VIEWER__', encodeURIComponent(email_(Session.getActiveUser().getEmail())))
       .replaceAll('__RUBAROO_ACCOUNT_RETURN__', encodeURIComponent(target))
       .replace('__RUBAROO_ROUTE__', target.split('?')[1] || '')
   );

@@ -2,6 +2,10 @@
 
 A Google Workspace timesheet for Rubaroo. Cloud Firestore stores timesheet entries, leave balances, policy, staff access and audit history. Apps Script serves the web app. The legacy importer reads Google Sheets, and nightly backups go to Drive. The desktop calendar opens on today in India. Staff can edit several dates in place or open a larger day editor. On a phone, tapping a date expands it in the calendar. Timesheet edits save automatically.
 
+Staff can bookmark [Rubaroo Timesheet](https://rubaroo-timesheet.web.app) or open the [illustrated field guide](https://rubaroo-timesheet.web.app/instructions). Appearance settings next to the Google account menu save the display mode and colour theme for each Workspace account in that browser.
+
+The shortcut uses classic Firebase Hosting on Spark. Its redirect destinations live in firebase.json. To republish just the shortcut from the repository, run `firebase deploy --only hosting --project fifth-dynamics-516719-d7`.
+
 ## Run the development version
 
 Use Node.js 22 or later. The development server runs the same app service and client as the Workspace deployment with an in-memory database and sample accounts.

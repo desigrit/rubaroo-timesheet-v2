@@ -53,6 +53,13 @@ const server = createServer(async (req, res) => {
       res.end('ok');
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/test-embed') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><style>*{margin:0}iframe{width:100%;height:100vh;border:0}</style><iframe title="Timesheet" sandbox="allow-downloads allow-scripts allow-same-origin allow-forms" src="http://127.0.0.1:4173/?as=staff-two&amp;employee=staff-one&amp;date=2026-12-01"></iframe>'
+      );
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/') {
       const role = url.searchParams.get('as');
       if (role && accounts.has(role))

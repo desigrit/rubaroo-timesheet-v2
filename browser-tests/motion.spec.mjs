@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ video: { mode: 'on', size: { width: 1280, height: 760 } } });
+
 // Observe native animations without changing their timing or the input events that start them.
 async function observeMotion(page) {
   await page.addInitScript(() => {
@@ -27,10 +29,7 @@ const finish = (page) =>
   );
 
 test.describe('Desktop button motion', () => {
-  test.use({
-    viewport: { width: 1280, height: 760 },
-    video: { mode: 'on', size: { width: 1280, height: 760 } }
-  });
+  test.use({ viewport: { width: 1280, height: 760 } });
   test('tabs, display modes, swatches and export respond to real input', async ({ page }) => {
     await observeMotion(page);
     await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'light' });

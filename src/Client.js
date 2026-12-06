@@ -1069,7 +1069,6 @@
     const el = e.target.closest('button,a');
     if (!el) return;
     if (el.id === 'appearance-trigger') return appearanceDialog(el);
-    if (el.dataset.profilePanel) return selectProfilePanel(el.dataset.profilePanel);
     if (el.dataset.mailTab) return emailTab(el.dataset.mailTab);
     if (el.hasAttribute('data-refresh-meetings'))
       return fetchMeetings(el.closest('[data-meetings]'), true);

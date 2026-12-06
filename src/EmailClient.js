@@ -9,15 +9,20 @@ function emailWorkspace() {
   const config = S.admin.emailSettings;
   const recipients = staff
     .map(
-      (p) => `<label><input type="checkbox" name="recipient" value="${esc(p.id)}">${esc(p.name)}</label>`
+      (p) =>
+        `<label class="recipient-option"><input type="checkbox" name="recipient" value="${esc(p.id)}"><span>${esc(p.name)}</span></label>`
     )
     .join('');
   const kindOptions = ['monthly', 'welcome', 'annual']
     .map((k) => `<option value="${k}">${mailKinds[k]}</option>`)
     .join('');
   const send = `<div class="mail-compose"><label class="field">Email<select id="mail-kind">${kindOptions}</select></label>
-    <fieldset><legend>Recipients</legend><label><input name="audience" type="radio" value="selected" checked> Choose staff</label>
-    <label><input name="audience" type="radio" value="all"> All ${staff.length} staff</label><div id="mail-recipients">${recipients}</div></fieldset>
+    <fieldset class="recipient-field"><legend>Recipients</legend><details id="recipient-picker"><summary aria-label="Choose recipients">${uiIcon('team')}<span id="recipient-summary">Choose recipients</span></summary>
+    <div class="recipient-menu"><label class="field"><span class="sr-only">Find staff</span><input id="recipient-search" type="search" placeholder="Find staff" autocomplete="off"></label>
+    <label class="recipient-option recipient-all"><input type="checkbox" id="recipient-all"><span>All staff (${staff.length})</span></label>
+    <div id="mail-recipients">${recipients}</div><p id="recipient-empty" hidden>No matching staff.</p>
+    <button type="button" class="textbtn" data-recipient-done>Done</button></div></details>
+    <div id="recipient-chips" aria-label="Selected recipients"></div></fieldset>
     <button type="button" class="primary" data-admin="mail-review">Review email</button></div>`;
   const schedules = ['welcome', 'monthly', 'annual']
     .map((k) => {
@@ -65,6 +70,64 @@ function emailWorkspace() {
       )
       .join('')}`;
 }
+function refreshRecipients() {
+  const inputs = all('#mail-recipients input'),
+    picked = inputs.filter((el) => el.checked);
+  const every = picked.length > 0 && picked.length === inputs.length;
+  const bulk = $('#recipient-all');
+  bulk.checked = every;
+  bulk.indeterminate = !every && picked.length > 0;
+  $('#recipient-summary').textContent = every
+    ? 'All staff'
+    : picked.length
+      ? picked.length + ' selected'
+      : 'Choose recipients';
+  const chips = $('#recipient-chips');
+  chips.innerHTML = every
+    ? '<button type="button" data-recipient-remove="all" aria-label="Remove all recipients">All staff <span aria-hidden="true">×</span></button>'
+    : picked
+        .map((input) => {
+          const name = input.nextElementSibling.textContent;
+          return `<button type="button" data-recipient-remove="${esc(input.value)}" aria-label="Remove ${esc(name)}">${esc(name)} <span aria-hidden="true">×</span></button>`;
+        })
+        .join('');
+}
+function closeRecipients(focus = false) {
+  const picker = $('#recipient-picker');
+  if (!picker?.open) return;
+  picker.open = false;
+  const search = $('#recipient-search');
+  search.value = '';
+  for (const label of all('#mail-recipients label')) label.hidden = false;
+  $('#recipient-empty').hidden = true;
+  if (focus) picker.querySelector('summary').focus();
+}
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'recipient-search') return;
+  const term = e.target.value.trim().toLocaleLowerCase('en-IN');
+  const labels = all('#mail-recipients label');
+  for (const label of labels)
+    label.hidden = !label.textContent.toLocaleLowerCase('en-IN').includes(term);
+  $('#recipient-empty').hidden = labels.some((el) => !el.hidden);
+});
+document.addEventListener('click', (e) => {
+  const remove = e.target.closest('[data-recipient-remove]');
+  if (remove) {
+    for (const option of all('#mail-recipients input'))
+      if (remove.dataset.recipientRemove === 'all' || remove.dataset.recipientRemove === option.value)
+        option.checked = false;
+    refreshRecipients();
+    $('#recipient-picker summary').focus();
+  }
+  if (e.target.closest('[data-recipient-done]')) closeRecipients(true);
+  else if (!e.target.closest('#recipient-picker')) closeRecipients();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target.closest('#recipient-picker[open]')) {
+    e.preventDefault();
+    closeRecipients(true);
+  }
+});
 function emailTab(key) {
   S.mailTab = key;
   for (const el of all('[data-mail-panel]')) el.hidden = el.dataset.mailPanel !== key;
@@ -110,7 +173,7 @@ async function emailCommand(action, el) {
     return;
   }
   if (action === 'mail-review') {
-    const audience = $('[name=audience]:checked').value,
+    const audience = $('#recipient-all').checked ? 'all' : 'selected',
       kind = $('#mail-kind').value;
     const ids = all('[name=recipient]:checked').map((el) => el.value);
     const people = S.admin.people.filter(
@@ -136,6 +199,8 @@ async function emailCommand(action, el) {
   }
 }
 document.addEventListener('change', (e) => {
-  if (e.target.name === 'audience') $('#mail-recipients').hidden = e.target.value === 'all';
+  if (e.target.id === 'recipient-all')
+    for (const input of all('#mail-recipients input')) input.checked = e.target.checked;
+  if (e.target.id === 'recipient-all' || e.target.name === 'recipient') refreshRecipients();
   if (e.target.closest('#schedule-welcome') && e.target.name === 'timing') emailTab('schedules');
 });

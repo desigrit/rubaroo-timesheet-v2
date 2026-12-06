@@ -113,7 +113,24 @@ function exportGoogleJson_(url, method, body) {
   });
   const status = response.getResponseCode();
   if (status < 200 || status >= 300) {
-    console.error('Google Sheets export', method, status, response.getContentText().slice(0, 700));
+    let info;
+    try {
+      info = JSON.parse(response.getContentText()).error;
+    } catch {}
+    const reason = info?.errors?.[0]?.reason || info?.status || '';
+    console.error('Google Sheets export', method, status, reason);
+    if (status === 429 || /quota|rateLimit/i.test(reason))
+      problem_('export', 'Google Drive is handling too many requests. Try again in a few minutes.');
+    if (status === 403 && url.includes('/permissions'))
+      problem_(
+        'export',
+        'The sheet was created, but Google Drive could not share it with your account. Ask HR to check Drive sharing, then try again.'
+      );
+    if (status === 401 || status === 403)
+      problem_(
+        'export',
+        'Google denied access to create this sheet. Ask HR to check the timesheet’s Drive and Sheets permissions.'
+      );
     problem_('export', 'Google could not finish the sheet. Choose New Google Sheet again to retry.');
   }
   return JSON.parse(response.getContentText() || '{}');

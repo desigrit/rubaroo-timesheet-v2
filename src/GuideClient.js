@@ -35,15 +35,6 @@ function guideScene(scene) {
   };
   return `<svg class="guide-art" data-scene="${scene}" viewBox="0 0 216 126" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${picture[scene]()}</svg>`;
 }
-function tryGuideTime(input) {
-  const result = readClock_(input.value);
-  $('#guide-clock-result').textContent =
-    result === null
-      ? 'Try 1930, 7:30p or noon.'
-      : result
-        ? displayClock_(result)
-        : 'Type a time to try it.';
-}
 function renderInstructions() {
   const p = S.rules;
   const hours = (min) => {
@@ -59,14 +50,11 @@ function renderInstructions() {
       title: 'Daily entries',
       short: 'Log a day',
       speakers: ['Tara', 'Kabir'],
-      lines: [
-        'The last chair is stacked. We finished at 7:30.',
-        'Type 1930. Your timesheet will read it as 7:30 pm.'
-      ],
+      lines: ['We finished at 7:30 pm.', '1930 works too!'],
       steps: [
-        'Home opens on today’s date in India. Open My timesheet to edit another date. On a phone, tap the date. On a laptop, type straight into the calendar or open the day editor.',
-        'Enter your check-in, check-out and activities. Use + beside a meeting to add it to your activities. Reflections are optional. For evening hours, add pm or use the 24-hour clock. Look for “All changes saved” before you close.',
-        'Catching up? Use Previous month, Next month or the date picker. On a laptop, Ctrl + Enter moves to the same field on the next date.'
+        'Check the date on Home. For another day, open My timesheet and select the date.',
+        'Enter your times and activities. Use + to add a meeting. Wait for “All changes saved”.',
+        'On a laptop, Ctrl + Enter moves to the same field on the next day.'
       ]
     },
     {
@@ -74,14 +62,11 @@ function renderInstructions() {
       title: 'Recording leave',
       short: 'Take leave',
       speakers: ['Kabir', 'Tara'],
-      lines: [
-        'I only need Friday afternoon off.',
-        'Pick Friday, then choose the half-day leave option.'
-      ],
+      lines: ['I only need Friday afternoon off.', 'Choose a half day on Friday.'],
       steps: [
-        'On the date you take leave, choose the leave type and a full or half day. You can add saved leave to the HR Leave calendar. HR can correct a past booking.',
-        `The annual allowances are ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave. Casual Leave starts after ${p.probationMonths} months of probation. Other leave types are available during probation. HR reviews excess leave monthly during this period.`,
-        'Plan a single day of Casual Leave or comp-off at least three working days ahead. Allow six working days for two consecutive comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor as soon as you can.'
+        'Choose the leave type and a full or half day. Use Add to HR Leave calendar to share it.',
+        `You have ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave a year. Casual Leave starts after ${p.probationMonths} months of probation.`,
+        'Give three working days’ notice for one casual or comp-off day, six for two comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor.'
       ]
     },
     {
@@ -89,14 +74,11 @@ function renderInstructions() {
       title: 'Earning and using comp-off',
       short: 'Use comp-off',
       speakers: ['Tara', 'Kabir'],
-      lines: [
-        'Two Saturday workshops, two credits. Which one do I spend?',
-        'Choose Comp Off. The app uses the oldest eligible credit first.'
-      ],
+      lines: ['Which credit do I use first?', 'The app uses your oldest eligible credit first.'],
       steps: [
-        `Working on a weekend or an organisation holiday earns half a day from ${hours(p.halfMinutes)} and a full day from ${hours(p.fullMinutes)}. On a normal working day, a residential workshop of at least ${hours(p.residentialMinutes)} earns half a day.`,
-        `A credit stays usable through the date ${p.expiryDays} days after you earned it. Open Leaves dashboard to see which credits expired unused.`,
-        'If you book more than you have, the full booking goes through. You and HR receive an email. New earnings settle the negative balance automatically. HR can correct how credits were used.'
+        `Earn half a day after ${hours(p.halfMinutes)} on a weekend or holiday, or a full day after ${hours(p.fullMinutes)}. A residential workshop of ${hours(p.residentialMinutes)} on a working day earns half a day.`,
+        `Credits are valid through ${p.expiryDays} days after earning. See unused, expired credits on Dashboard.`,
+        'A shortfall is booked in full. You and HR get an email, and new credits repay it.'
       ]
     },
     {
@@ -104,20 +86,16 @@ function renderInstructions() {
       title: 'Team, balances and history',
       short: 'Find a teammate',
       speakers: ['Kabir', 'Tara'],
-      lines: [
-        'Where did we leave off at last week’s workshop?',
-        'Open Team and tap my name. My activities are on that date.'
-      ],
+      lines: ['What did we do last workshop?', 'Tap my name in Team and open the date.'],
       steps: [
-        'Team lists colleagues’ timesheets, joining dates, birthdays and anniversaries. All active staff can view each other’s timesheets and leave balances, including negative comp-off.',
-        'For a balance on a particular date, open Leaves dashboard, choose “As of” and open Details beside a name. The financial year runs from 1 April to 31 March.',
-        'For older entries, open the person’s timesheet and choose the financial year. Choose Export to create a new Google Sheet or download the year as Excel or PDF.'
+        'Open Team for a colleague’s timesheet, joining date or birthday.',
+        'On Dashboard, choose As of and open Details for a person’s leave balances.',
+        'In a timesheet, choose the FY at the top right. Export the whole year to Google Sheets, Excel or PDF.'
       ]
     }
   ];
-  const demo = `<div class="practice-clock"><label for="guide-clock">Try a time</label><input id="guide-clock" type="text" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false" value="1930"><output id="guide-clock-result" for="guide-clock">7:30 pm</output></div>`;
   const chapter = (c) =>
-    `<section class="guide-chapter" aria-labelledby="guide-${c.id}"><div class="guide-vignette tone-${c.id}">${guideScene(c.id)}<dl class="comic-talk">${c.lines.map((line, i) => `<div><dt>${c.speakers[i]}</dt><dd>${esc(line)}</dd></div>`).join('')}</dl></div><div class="guide-copy"><h2 id="guide-${c.id}" tabindex="-1">${c.title}</h2>${c.steps.map((t) => '<p>' + esc(t) + '</p>').join('')}${c.id === 'time' ? demo : ''}</div></section>`;
+    `<section class="guide-chapter" aria-labelledby="guide-${c.id}"><div class="guide-vignette tone-${c.id}">${guideScene(c.id)}<dl class="comic-talk">${c.lines.map((line, i) => `<div><dt>${c.speakers[i]}</dt><dd>${esc(line)}</dd></div>`).join('')}</dl></div><div class="guide-copy"><h2 id="guide-${c.id}" tabindex="-1">${c.title}</h2><ul>${c.steps.map((t) => '<li>' + esc(t) + '</li>').join('')}</ul></div></section>`;
   $('#main').innerHTML =
-    `<article class="field-guide"><div class="guide-cover"><div><h1>Your timesheet field guide</h1><p>Follow Tara and Kabir from the first check-in to the last workshop chair.</p></div>${guideScene('welcome')}</div><div class="guide-contents" role="group" aria-label="Jump to a topic">${chapters.map((c) => `<button type="button" data-guide-jump="guide-${c.id}">${esc(c.short)}</button>`).join('')}</div>${chapters.map(chapter).join('')}${S.instructions?.trim() ? '<section class="guide-hr"><h2>Notes from HR</h2><p>' + esc(S.instructions) + '</p></section>' : ''}</article>`;
+    `<article class="field-guide"><div class="guide-cover"><div><h1>Timesheet guide</h1></div>${guideScene('welcome')}</div><div class="guide-contents" role="group" aria-label="Jump to a topic">${chapters.map((c) => `<button type="button" data-guide-jump="guide-${c.id}">${esc(c.short)}</button>`).join('')}</div>${chapters.map(chapter).join('')}${S.instructions?.trim() ? '<section class="guide-hr"><h2>Notes from HR</h2><p>' + esc(S.instructions) + '</p></section>' : ''}</article>`;
 }

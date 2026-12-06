@@ -61,9 +61,13 @@ test('Pride colours all six routes in light and dark at desktop and phone widths
 });
 
 test('New Google Sheet is first and a lost response retries the same colleague and year', async ({
-  page
+  page,
+  context
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await context.route('https://docs.google.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Exported sheet</title>' })
+  );
   const requests = [];
   await page.route('**/api', async (route) => {
     const { method, params } = route.request().postDataJSON();
@@ -84,8 +88,10 @@ test('New Google Sheet is first and a lost response retries the same colleague a
   await expect(menu.getByRole('button')).toHaveText(['New Google Sheet', 'Excel (.xlsx)', 'PDF (.pdf)']);
   await menu.getByRole('button', { name: 'New Google Sheet' }).click();
   await expect(page.locator('#sheet-export-ready')).toContainText('Google timed out');
-  await openMenu();
-  await menu.getByRole('button', { name: 'New Google Sheet' }).click();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  const sheet = await opened;
+  await expect(sheet).toHaveTitle('Exported sheet');
   const link = page.getByRole('link', { name: 'Open Google Sheet' });
   await expect(link).toHaveAttribute(
     'href',
@@ -96,10 +102,68 @@ test('New Google Sheet is first and a lost response retries the same colleague a
   expect(requests[0].year).toBe(2026);
   expect(requests[0].employee).toBe('staff-one');
   const original = await link.getAttribute('href');
+  expect(sheet.url()).toBe(original);
+  await sheet.close();
+  await page.evaluate(() => {
+    window.open = () => null;
+  });
   await openMenu();
   await menu.getByRole('button', { name: 'New Google Sheet' }).click();
   await expect(link).not.toHaveAttribute('href', original);
   expect(requests[2].request).not.toBe(requests[0].request);
+});
+test('navigation holds its position and HR can work through one staff section at a time', async ({
+  page
+}) => {
+  await page.goto('/?as=hr-team&view=admin');
+  await expect(page.getByRole('heading', { name: 'Staff and access' })).toBeVisible();
+  const measure = () =>
+    page.evaluate(() =>
+      ['header', '#tabs', '#fy', '#appearance-trigger'].map((sel) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height].map(Math.round);
+      })
+    );
+  const initial = await measure();
+  for (const name of ['Dashboard', 'Instructions', 'Team', 'HR']) {
+    const nav = page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('button', { name, exact: true });
+    await nav.click();
+    await expect(nav).toHaveAttribute('aria-current', 'page');
+    expect(await measure()).toEqual(initial);
+  }
+  await expect(page.locator('.header-year')).not.toContainText('Financial year');
+  await expect(page.getByText('Original workbook values', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Backup and restore' })).toBeVisible();
+  await page.getByLabel('Staff member', { exact: true }).selectOption('staff-two');
+  const name = page.locator('#person-form [name=name]');
+  await name.fill('Draft profile');
+  await page.getByRole('button', { name: 'Reporting', exact: true }).click();
+  await expect(name).toBeHidden();
+  await expect(page.getByLabel('Supervisor name', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Profile', exact: true }).click();
+  await expect(name).toHaveValue('Draft profile');
+  await page.getByRole('button', { name: 'Leave rules', exact: true }).click();
+  const originalRows = await page.locator('.leave-type-row').count();
+  await page.getByRole('button', { name: 'Add leave type', exact: true }).click();
+  const row = page.locator('.leave-type-row').last();
+  await row.getByRole('textbox').fill('Study Leave');
+  await row.getByRole('button').click();
+  await expect(page.locator('.leave-type-row')).toHaveCount(originalRows);
+  await page.getByRole('button', { name: 'Email delivery', exact: true }).click();
+  await page.getByLabel('Choose recipients').click();
+  await page.getByLabel('Find staff').fill('Workshop');
+  await expect(page.getByLabel('Programme Associate', { exact: true })).toBeHidden();
+  await page.getByLabel('Workshop Coordinator', { exact: true }).check();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove Workshop Coordinator' })).toBeVisible();
+  await page.getByLabel('Choose recipients').click();
+  await page.getByLabel(/^All staff/).check();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Remove all recipients' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove all recipients' }).click();
+  await expect(page.locator('#recipient-summary')).toHaveText('Choose recipients');
 });
 
 test('display mode follows the device, persists locally per account and updates other tabs', async ({
@@ -147,7 +211,7 @@ test('display mode follows the device, persists locally per account and updates 
   await expect(screen).toHaveAttribute('data-palette', 'gulmohar');
 });
 
-test('the illustrated guide keeps the active policy, HR notes and a working clock example', async ({
+test('the illustrated guide keeps the active policy, HR notes and concise steps', async ({
   page,
   browserName
 }) => {
@@ -163,7 +227,7 @@ test('the illustrated guide keeps the active policy, HR notes and a working cloc
     await route.fulfill({ json: payload });
   });
   await page.goto('/?as=staff-one&view=instructions');
-  await expect(page.getByRole('heading', { name: 'Your timesheet field guide' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Timesheet guide' })).toBeVisible();
   await expect(page.locator('.guide-art')).toHaveCount(5);
   await expect(page.getByText(/73 days after/)).toBeVisible();
   await expect(page.getByText(/3 hours 15 minutes/)).toBeVisible();
@@ -171,17 +235,8 @@ test('the illustrated guide keeps the active policy, HR notes and a working cloc
   await mkdir('test-results/screens', { recursive: true });
   if (browserName === 'chromium')
     await page.screenshot({ path: 'test-results/screens/stick-figure-guide-desktop.png' });
-  const clock = page.getByLabel('Try a time');
-  for (const [value, result] of [
-    ['noon', '12:00 pm'],
-    ['7:30p', '7:30 pm'],
-    ['25:99', 'Try 1930, 7:30p or noon.'],
-    ['', 'Type a time to try it.']
-  ]) {
-    await clock.fill(value);
-    await expect(page.locator('#guide-clock-result')).toHaveText(result);
-  }
-  await clock.fill('1930');
+  await expect(page.getByLabel('Try a time')).toHaveCount(0);
+  await expect(page.locator('.guide-copy ul')).toHaveCount(4);
   await page.getByRole('button', { name: 'Use comp-off' }).click();
   await expect(page.getByRole('heading', { name: 'Earning and using comp-off' })).toBeFocused();
   expect(methods).toEqual(['bootstrap']);
@@ -299,7 +354,7 @@ test('all themes keep calendar, dashboard, team and HR controls readable', async
   }
   for (const [tab, target, selector] of [
     ['Team', 'Team', '.section-intro'],
-    ['Leaves dashboard', 'Leaves dashboard', '.usage-intro p'],
+    ['Dashboard', 'Dashboard', '.usage-intro p'],
     ['HR', 'HR and operations', '.hr-group [aria-current=true]']
   ]) {
     await page.getByRole('button', { name: tab, exact: true }).click();

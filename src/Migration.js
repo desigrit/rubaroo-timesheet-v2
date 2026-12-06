@@ -75,9 +75,10 @@ function carryDate_(value, anchor) {
   }
   return date >= earliest && date < boundary ? date : '';
 }
-function legacyGrid_(rows, source, tab, originalRows = []) {
+function legacyGrid_(rows, source, tab, originalRows = [], year) {
   const days = {},
     issues = [];
+  const statusColumn = /status|consumed/i.test(String(rows[0]?.[8] || ''));
   const firstDated = rows.findIndex((r, i) => i > 0 && legacyDate_(r[0]));
   const anchor = firstDated < 0 ? '' : legacyDate_(rows[firstDated][0]);
   rows.forEach((r, index) => {
@@ -99,6 +100,7 @@ function legacyGrid_(rows, source, tab, originalRows = []) {
       const written = legacyDate_(r[0]);
       const date = written || (!r[0] && index < firstDated ? carryDate_(r[9], anchor) : '');
       if (!date) throw Error('Confirm the original date.');
+      if (year !== undefined && fiscal_(date) !== year) return;
       if (!written) ref.dateColumn = 'J';
       const leave = legacyLeave_(r[6]),
         fields = normalDay_({
@@ -108,12 +110,25 @@ function legacyGrid_(rows, source, tab, originalRows = []) {
           leave,
           reflection: String(originalRows[index]?.[9]?.d ?? r[9] ?? '')
         });
-      const earned = Number(r[7] || 0) * 2,
-        used = Number(r[8] || 0) * 2;
+      let earned = Number(r[7] || 0) * 2;
+      const earningCell = originalRows[index]?.[7];
+      if (earningCell?.error) {
+        const formula = String(earningCell.formula || '')
+          .replace(/\s/g, '')
+          .toUpperCase();
+        const expected = '=IF(TEXT(E' + (index + 1) + ',"HH:MM")="23:59",0.5,"")';
+        const minutes = minutes_(fields);
+        if (formula !== expected || minutes === null)
+          throw Error('Review the historical earning formula.');
+        earned = minutes === 1439 ? 1 : 0;
+        ref.recalculatedFromTimes = true;
+      }
+      const booked = leave.startsWith('comp:') ? Number(leave.slice(-1)) : 0,
+        used = statusColumn ? booked : Number(r[8] || 0) * 2;
       if (
         ![0, 1, 2].includes(earned) ||
-        !Number.isFinite(used) ||
-        used !== (leave.startsWith('comp:') ? Number(leave.slice(-1)) : 0)
+        (statusColumn && r[8] && !/^(expired|consumed|available|unused)$/i.test(String(r[8]).trim())) ||
+        used !== booked
       )
         throw Error('Reconcile the recorded comp-off amounts.');
       const record = { date, fields, earned, sources: [ref] };
@@ -127,7 +142,7 @@ function legacyGrid_(rows, source, tab, originalRows = []) {
   });
   return { days, issues };
 }
-function readLegacySheet_(id) {
+function readLegacySheet_(id, year) {
   const workbook = readWorkbookValues_(id);
   const tabs = new Map(workbook.tabs.map((tab) => [tab.title, tab]));
   function values(name) {
@@ -153,7 +168,7 @@ function readLegacySheet_(id) {
       continue;
     }
     const raw = values(name),
-      details = legacyGrid_(raw, id, name, tabs.get(name).rows);
+      details = legacyGrid_(raw, id, name, tabs.get(name).rows, year);
     const match = dashboard.find((row) => String(row[0] || '').trim() === name);
     people.push({
       email,
@@ -181,7 +196,7 @@ function readLegacySheet_(id) {
       holidays
         .slice(1)
         .map((r) => [legacyDate_(r[0]), String(r[1] || '')])
-        .filter((r) => r[0] && r[1])
+        .filter((r) => r[0] && r[1] && (year === undefined || fiscal_(r[0]) === year))
     )
   };
 }
@@ -248,15 +263,177 @@ function reviewTimesheetHistory() {
 function importReviewedTimesheetHistory() {
   importLegacySnapshot_(ownerContext_(), false);
 }
+function historicalDayState_(doc, event) {
+  return { entry: doc?.token ?? null, event: event || null };
+}
+function stageHistoricalFinancialYear(sourceId, year) {
+  const ctx = ownerContext_(),
+    props = PropertiesService.getScriptProperties();
+  sourceId = sourceId || props.getProperty('HISTORY_SOURCE_ID');
+  year = Number(year || props.getProperty('HISTORY_FINANCIAL_YEAR'));
+  if (
+    !/^[\w-]{20,}$/.test(sourceId || '') ||
+    !Number.isInteger(year) ||
+    year < 2000 ||
+    year >= fiscal_(ctx.today())
+  )
+    throw Error('Choose a source workbook and a completed financial year.');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw Error('A migration or backup is running.');
+  try {
+    const previous = props.getProperty('HISTORY_STAGED_FILE_ID');
+    if (previous) {
+      const staged = DriveApp.getFileById(previous).getBlob().getDataAsString(),
+        last = JSON.parse(staged);
+      if (last.year === year && last.sources.includes(sourceId)) {
+        console.info('Using the previously staged financial year. ' + JSON.stringify(last.counts));
+        return last.counts;
+      }
+      if (!ctx.db.get('imports/' + ctx.hash(staged))?.value.done)
+        throw Error('Finish the previously staged financial year first.');
+    }
+    const source = readLegacySheet_(sourceId, year);
+    const issues = [...source.issues, ...source.people.flatMap((p) => p.issues)];
+    if (issues.length)
+      throw Error(
+        'Review ' +
+          issues.length +
+          ' source rows before importing. ' +
+          issues[0].reason +
+          ' ' +
+          (issues[0].ref?.tab || '') +
+          ' ' +
+          (issues[0].ref?.row || '')
+      );
+    const roster = ctx.db.get('config/roster').value.people,
+      policy = ctx.db.get('config/policy').value;
+    const counts = {
+      people: source.people.length,
+      entries: 0,
+      newEntries: 0,
+      overlaps: 0,
+      retained: 0,
+      historicalProfiles: 0,
+      recalculatedEarnings: 0
+    };
+    const retain = [];
+    const identities = new Set();
+    for (const person of source.people) {
+      if (
+        identities.has(person.email) ||
+        !fieldEmail_(person.email) ||
+        person.email.split('@')[1] !== ctx.domain
+      )
+        throw Error('Review a historical Workspace identity before staging.');
+      identities.add(person.email);
+      const current = roster.find((p) => p.email === person.email);
+      if (!current) counts.historicalProfiles++;
+      const docs = current
+        ? ctx.db.range(
+            'entries',
+            current.id + '~' + year + '-04-01',
+            current.id + '~' + (year + 1) + '-03-31'
+          )
+        : [];
+      const events = current ? ctx.db.get('books/' + current.id + '~' + year)?.value.events || {} : {};
+      const byDate = new Map(docs.map((row) => [row.value.date, row]));
+      for (const rec of Object.values(person.days)) {
+        counts.entries++;
+        if (rec.sources.some((ref) => ref.recalculatedFromTimes)) counts.recalculatedEarnings++;
+        const doc = byDate.get(rec.date),
+          prior = doc?.value,
+          event = events[rec.date];
+        rec.before = historicalDayState_(doc, event);
+        if (prior) {
+          counts.overlaps++;
+          const imported = prior.sources?.length && prior.version === 1 && !prior.allocationVerified;
+          if (imported) {
+            const combined = { ...rec.fields };
+            for (const [key, value] of Object.entries(prior.fields)) {
+              if (!value) continue;
+              const other = combined[key];
+              if (
+                ['activities', 'reflection'].includes(key) &&
+                other &&
+                !value.includes(other) &&
+                !other.includes(value)
+              )
+                combined[key] = other + '\n' + value;
+              else
+                combined[key] =
+                  other && ['activities', 'reflection'].includes(key) && other.includes(value)
+                    ? other
+                    : value;
+            }
+            rec.fields = normalDay_(combined);
+            rec.earned = Math.max(rec.earned, prior.earn || 0);
+          } else {
+            rec.fields = normalDay_(prior.fields);
+            rec.earned = prior.earn || 0;
+          }
+        } else counts.newEntries++;
+        if (
+          event?.verifiedEarn !== undefined &&
+          (!prior?.sources?.length ||
+            prior.version > 1 ||
+            prior.allocationVerified ||
+            event.verifiedEarn !== prior.earn)
+        )
+          rec.earned = event.verifiedEarn;
+      }
+      for (const doc of docs)
+        if (!person.days[doc.value.date]) {
+          retain.push({ path: doc.path, entry: doc.token, earn: doc.value.earn || 0 });
+          counts.retained++;
+        }
+    }
+    const holidays = Object.fromEntries(
+      Object.entries(source.holidays).map(([date, label]) => [date, policy.holidays[date] || label])
+    );
+    const review = {
+      schema: 2,
+      year,
+      sources: [sourceId],
+      created: ctx.now(),
+      people: source.people,
+      holidays,
+      issues: [],
+      retain,
+      counts,
+      workbooks: [source.workbook]
+    };
+    const file = DriveApp.getFolderById(ctx.backupFolder).createFile(
+      Utilities.newBlob(
+        JSON.stringify(review),
+        'application/json',
+        'Timesheet FY ' + year + '-' + (year + 1) + ' migration.json'
+      )
+    );
+    props.setProperty('HISTORY_STAGED_FILE_ID', file.getId());
+    console.info('Staged historical financial year. ' + JSON.stringify(counts));
+    return counts;
+  } finally {
+    lock.releaseLock();
+  }
+}
+function importHistoricalFinancialYear() {
+  importLegacySnapshot_(ownerContext_(), true, true);
+}
 function transferTimesheetHistory() {
   importLegacySnapshot_(ownerContext_(), true);
 }
-function importLegacySnapshot_(ctx, fromSource) {
+function importLegacySnapshot_(ctx, fromSource, annual = false) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) throw Error('A migration or backup is running.');
   try {
     const props = PropertiesService.getScriptProperties(),
-      id = props.getProperty(fromSource ? 'LEGACY_STAGED_FILE_ID' : 'LEGACY_REVIEW_FILE_ID');
+      id = props.getProperty(
+        annual
+          ? 'HISTORY_STAGED_FILE_ID'
+          : fromSource
+            ? 'LEGACY_STAGED_FILE_ID'
+            : 'LEGACY_REVIEW_FILE_ID'
+      );
     if (!id)
       throw Error(
         fromSource
@@ -267,6 +444,8 @@ function importLegacySnapshot_(ctx, fromSource) {
       review = JSON.parse(raw);
     if (fromSource && (review.schema !== 2 || !review.workbooks?.length))
       throw Error('A complete source snapshot is required.');
+    if (annual && !Number.isInteger(review.year))
+      throw Error('Stage the historical financial year first.');
     if (!fromSource && (![1, 2].includes(review.schema) || review.approved !== true))
       throw Error('HR must confirm the dated entries, allowances and remaining balances before import.');
     const batch = ctx.hash(raw),
@@ -276,7 +455,15 @@ function importLegacySnapshot_(ctx, fromSource) {
     if (!state) {
       const policy = ctx.db.get('config/policy'),
         p = cloned_(policy.value);
-      p.holidays = { ...p.holidays, ...review.holidays };
+      p.holidays = annual
+        ? { ...review.holidays, ...p.holidays }
+        : { ...p.holidays, ...review.holidays };
+      if (annual && !p.financialYears?.[review.year]) {
+        p.financialYears = {
+          ...p.financialYears,
+          [review.year]: { state: 'confirmed', createdAt: ctx.now(), createdBy: 'history' }
+        };
+      }
       p.revision = (p.revision || 0) + 1;
       ctx.db.commit([
         put_(path, { index: 0, offset: 0, review: id, done: false, created: ctx.now() }, null),
@@ -304,6 +491,7 @@ function importLegacySnapshot_(ctx, fromSource) {
         const { days, issues, sourceBalance, ...info } = source;
         person = {
           ...info,
+          ...(annual ? { active: false, hasTimesheet: true } : {}),
           email,
           joined: isoDate_(source.joined),
           id: 'legacy-' + ctx.hash(email).slice(0, 24),
@@ -327,18 +515,28 @@ function importLegacySnapshot_(ctx, fromSource) {
           doc = 'entries/' + person.id + '~' + d,
           existing = originals[doc],
           earned = integer_(rec.earned, 0, 2, 'historical comp-off');
+        const fy = fiscal_(d),
+          b = archive.books[fy] || (archive.books[fy] = blanksBook_(person.id, fy));
         if (
+          annual &&
+          (fy !== review.year || !equalObjects_(rec.before, historicalDayState_(existing, b.events[d])))
+        )
+          throw Error(
+            'The existing record changed after staging on ' +
+              d +
+              '. Review the new version before continuing.'
+          );
+        if (
+          !annual &&
           existing &&
           (!equalObjects_(existing.value.fields, fields) || existing.value.earn !== earned)
         )
           throw Error('Review the existing day ' + d + ' before importing an overlapping record.');
-        const fy = fiscal_(d),
-          b = archive.books[fy] || (archive.books[fy] = blanksBook_(person.id, fy)),
-          policy = policyFor_(settings, d),
+        const policy = existing?.value.earningPolicy || policyFor_(settings, d),
           ev = dayEvent_(fields, d, policy, !!settings.holidays[d], b.events[d]);
         ev.verifiedEarn = earned;
         ev.earn = earned;
-        if (earned || fields.leave) b.events[d] = ev;
+        if (earned || fields.leave || b.events[d]) b.events[d] = ev;
         const refs = [
           ...new Map(
             [...(existing?.value.sources || []), ...(rec.sources || [])].map((v) => [

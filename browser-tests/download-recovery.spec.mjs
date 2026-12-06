@@ -31,7 +31,7 @@ test('HR downloads a backup, uploads it, reviews verification, and explicitly re
 }, info) => {
   const base = 'http://127.0.0.1:4175/';
   await page.goto(base + '?as=hr-team&view=admin');
-  await page.getByRole('button', { name: 'Nightly backup', exact: true }).click();
+  await page.getByRole('button', { name: 'Backup and restore', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open backup folder in Drive' })).toBeVisible();
   await page.getByRole('button', { name: 'View backups' }).click();
   const download = page.waitForEvent('download');
@@ -51,7 +51,7 @@ test('HR downloads a backup, uploads it, reviews verification, and explicitly re
   await expect(confirm).toBeVisible();
   await page.keyboard.press('Escape');
   await page.reload();
-  await page.getByRole('button', { name: 'Nightly backup', exact: true }).click();
+  await page.getByRole('button', { name: 'Backup and restore', exact: true }).click();
   await page.getByRole('button', { name: 'Restore backup', exact: true }).click();
   await expect(confirm).toBeVisible();
   await confirm.click();

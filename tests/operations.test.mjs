@@ -50,7 +50,10 @@ test('manual jobs require both the active account and the executing account to b
     lib.reviewTimesheetHistory,
     lib.importReviewedTimesheetHistory,
     lib.transferTimesheetHistory,
-    lib.verifyTimesheetTransfer
+    lib.verifyTimesheetTransfer,
+    lib.stageHistoricalFinancialYear,
+    lib.importHistoricalFinancialYear,
+    lib.verifyHistoricalFinancialYear
   ];
   for (const [active, effective] of [
     ['', ctx.owner],
@@ -96,6 +99,139 @@ test('carry-forward dates are read only from dated notes before the financial ye
   assert.equal(lib.carryDate_('', anchor), '');
   assert.equal(lib.carryDate_('26th Feb 2023', anchor), '');
   assert.equal(lib.legacyLeave_('Sick Leave - Half day'), 'care:1');
+  const rows = [
+    ['Date'],
+    ['2025-10-02', '', '09:00', '17:00', '', 'Workshop', '', '#REF!'],
+    ['2025-10-03', '', '00:00', '23:59', '', 'Residential', '', '#REF!']
+  ];
+  const original = rows.map((_, i) =>
+    Array.from({ length: 8 }, (_, j) =>
+      j === 7
+        ? { error: { type: 'REF' }, formula: '=IF(TEXT(E' + (i + 1) + ', "HH:mm")="23:59", 0.5, "")' }
+        : null
+    )
+  );
+  const parsed = lib.legacyGrid_(rows, 'sample', 'test', original, 2025);
+  assert.equal(parsed.issues.length, 0);
+  assert.equal(parsed.days['2025-10-02'].earned, 0);
+  assert.equal(parsed.days['2025-10-03'].earned, 1);
+  assert.equal(parsed.days['2025-10-02'].sources[0].recalculatedFromTimes, true);
+  original[1][7].formula = '=UNKNOWN()';
+  assert.equal(lib.legacyGrid_(rows, 'sample', 'test', original, 2025).issues.length, 1);
+});
+test('annual history reconciles carry rows and status cells while preserving roster access and corrections', () => {
+  const { db, call, props } = platform();
+  const id = 'staff-one',
+    date = '2026-03-07',
+    retain = '2026-03-14',
+    corrected = '2026-03-16';
+  const existing = (d, version, earn, activities) =>
+    db.commit([
+      lib.put_(
+        'entries/' + id + '~' + d,
+        {
+          employee: id,
+          date: d,
+          version,
+          earn,
+          fields: lib.normalDay_({ activities }),
+          sources: [{ file: 'later', row: 3 }]
+        },
+        null
+      )
+    ]);
+  existing(date, 1, 2, 'Carry evidence');
+  existing(retain, 1, 2, 'Retained');
+  existing(corrected, 2, 0, 'HR correction');
+  const before = db.get('entries/' + id + '~' + retain);
+  const head = [
+    'Date',
+    'Day',
+    'In',
+    'Out',
+    'Hours',
+    'Activity',
+    'Leave',
+    'Earned',
+    'Comp Off Status/Consumed (I)'
+  ];
+  const rows = [
+    head,
+    ['2025-03-31', '', '', '', '', 'Outside year'],
+    [date, '', 0, 0.5, '', 'Workshop', '', 0.5, 'Expired'],
+    ['2026-03-09', '', '', '', '', '', 'Comp Off'],
+    [corrected, '', '', '', '', 'Older description', 'Sick Leave']
+  ];
+  const sheet = (title, rows) => ({
+    properties: { title, sheetId: 1 },
+    data: [
+      {
+        rowData: rows.map((r) => ({
+          values: r.map((v) => ({
+            effectiveValue: typeof v === 'number' ? { numberValue: v } : { stringValue: v }
+          }))
+        }))
+      }
+    ]
+  });
+  const source = {
+    properties: { title: 'Historical test', timeZone: 'Asia/Kolkata' },
+    sheets: [
+      sheet('Employees', [
+        ['Name'],
+        ['Workshop', 'Inactive', 'staff-one@example.org', '', '', '', '', '', '', '2024-01-01'],
+        ['Former', 'Active', 'former@example.org', '', '', '', '', '', '', '2024-01-01']
+      ]),
+      sheet('Dashboard', []),
+      sheet('Holidays List', [
+        ['Date', 'Name'],
+        ['2025-10-01', 'Earlier holiday'],
+        ['2026-06-01', 'Outside year']
+      ]),
+      sheet('Workshop', rows),
+      sheet('Former', [head, ['2025-07-01', '', '', '', '', 'Visit']])
+    ]
+  };
+  lib.ScriptApp = { getOAuthToken: () => 'synthetic' };
+  lib.UrlFetchApp = {
+    fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(source) })
+  };
+  const notices = db.prefix('mail', '').length;
+  const sourceId = 'synthetic-history-file-identifier';
+  const counts = lib.stageHistoricalFinancialYear(sourceId, 2025);
+  assert.deepEqual(
+    { ...counts },
+    {
+      people: 2,
+      entries: 4,
+      newEntries: 2,
+      overlaps: 2,
+      retained: 1,
+      historicalProfiles: 1,
+      recalculatedEarnings: 0
+    }
+  );
+  const staged = props.get('HISTORY_STAGED_FILE_ID');
+  lib.importHistoricalFinancialYear();
+  lib.stageHistoricalFinancialYear(sourceId, 2025);
+  lib.importHistoricalFinancialYear();
+  assert.equal(staged, props.get('HISTORY_STAGED_FILE_ID'));
+  assert.equal(lib.verifyHistoricalFinancialYear().entries, 4);
+  const saved = db.get('entries/' + id + '~' + date).value;
+  assert.equal(saved.fields.activities, 'Workshop\nCarry evidence');
+  assert.equal(saved.fields.checkIn, '00:00');
+  assert.equal(saved.earn, 2);
+  assert.equal(saved.sources.length, 2);
+  assert.equal(db.get('entries/' + id + '~' + retain).token, before.token);
+  assert.equal(db.get('entries/' + id + '~' + corrected).value.fields.activities, 'HR correction');
+  const people = db.get('config/roster').value.people;
+  assert.equal(people.find((p) => p.id === id).active, true);
+  assert.equal(people.find((p) => p.email === 'former@example.org').active, false);
+  assert.equal(db.get('books/' + id + '~2025').value.events['2026-03-09'].leave, 'comp:2');
+  assert.equal(db.get('entries/' + id + '~2025-03-31'), null);
+  assert.equal(db.get('config/policy').value.holidays['2026-06-01'], undefined);
+  assert.equal(db.prefix('mail', '').length, notices);
+  assert.ok(call('bootstrap', {}, 'staff-one@example.org').years.includes(2025));
 });
 test('the complete source snapshot, undated credits, hidden tabs and working entries survive an idempotent transfer', () => {
   const { ctx, db, call, props } = platform();

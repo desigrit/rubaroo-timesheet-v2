@@ -24,7 +24,7 @@ function dashboardView(data, asOf) {
   const year = fiscal(asOf);
   const banks = Object.entries(dashboardBanks);
   const people = [...data].sort((a, b) => a.person.name.localeCompare(b.person.name, 'en-IN'));
-  const heading = `<div class="dashboard-heading"><div><h1>Leaves dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
+  const heading = `<div class="dashboard-heading"><div><h1>Dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
   if (!people.length)
     return `<div class="leave-dashboard">${heading}<p class="empty-balances">There are no active staff with a timesheet.</p></div>`;
   const chart = banks

@@ -10,7 +10,7 @@ const iconPaths = {
   admin:
     '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5c0-1 .7-2 2-2h4c1.3 0 2 .9 2 2v2M3 12c5 3 13 3 18 0m-9 1v3"/>',
   settings:
-    '<path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+    '<path d="m10.1 2.8-.5 2a8 8 0 0 0-1.4.8l-2-.6-1.9 3.2 1.5 1.5a7 7 0 0 0 0 1.7l-1.5 1.5 1.9 3.2 2-.6a8 8 0 0 0 1.4.8l.5 2h3.8l.5-2a8 8 0 0 0 1.4-.8l2 .6 1.9-3.2-1.5-1.5a7 7 0 0 0 0-1.7l1.5-1.5L17.8 5l-2 .6a8 8 0 0 0-1.4-.8l-.5-2z" transform="translate(0 1.3)"/><circle cx="12" cy="12" r="3.1"/>',
   newSheet: '<path d="M13 3H5v18h14v-9M13 3v5h5m-3-5 5 5M8 12h8m-8 4h8m-5-4v7"/>',
   export:
     '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M13 3v5h5m-5-5 5 5M8 12h4m-4 3h2m6-4v6m-3-3 3 3 3-3"/>',

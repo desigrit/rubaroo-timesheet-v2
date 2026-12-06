@@ -33,7 +33,7 @@ test('one shared address opens the signed-in timesheet, and the date stays visib
   await expect(page.locator('#jump + time')).toHaveText('1 Dec 2026');
   await page.goto('/?as=owner');
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 });
 
 test('a long dialog keeps its X in reach, restores focus, and allows a pending autosave to finish', async ({
@@ -191,7 +191,7 @@ test('team and HR stay within the phone viewport and monthly leave details stay 
   await page.getByRole('button', { name: 'Show recent changes' }).click();
   await expect(page.getByRole('region', { name: 'Correction history records' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByRole('button', { name: 'Leaves dashboard', exact: true }).click();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
   const details = page.getByRole('button', { name: /Balance details for/ }).first();
   await details.click();
   const dialog = page.getByRole('dialog');

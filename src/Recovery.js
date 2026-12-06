@@ -188,7 +188,7 @@ function uploadParts_(ctx, a) {
     j.base !== (ctx.generation || '') ||
     !['uploading', 'ready'].includes(j.state)
   )
-    problem_('conflict', 'The selected upload has changed. Open Nightly backup again.');
+    problem_('conflict', 'The selected upload has changed. Open Backup and restore again.');
   if (
     !Number.isInteger(a.offset) ||
     !Array.isArray(a.files) ||

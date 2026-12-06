@@ -102,8 +102,8 @@ test('colleagues have a read-only view, HR has access to corrections and roster'
   await expect(page.getByText('All changes saved', { exact: true })).toBeHidden();
   await expect(page.locator('.sheet [data-field]')).toHaveCount(0);
   await expect(page.locator('[data-row="2026-12-01"] .cout')).toHaveText('4:30 pm');
-  await page.getByRole('button', { name: 'Leaves dashboard', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Comp-off', exact: true })).toBeVisible();
   await page.goto('/?as=hr-team');
   await page.getByRole('button', { name: 'HR', exact: true }).click();

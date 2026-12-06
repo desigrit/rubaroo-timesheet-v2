@@ -785,7 +785,32 @@
       link.rel = 'noopener';
       link.textContent = 'Open Google Sheet';
       slot.replaceChildren('Your Google Sheet is ready. ', link);
-    } else slot.textContent = item.error;
+    } else if (item.error) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'textbtn';
+      retry.dataset.action = 'export-sheets';
+      retry.textContent = 'Try again';
+      slot.replaceChildren(item.error + ' ', retry);
+    }
+  }
+  function openSheetWindow() {
+    let tab;
+    try {
+      tab = window.open('about:blank', '_blank');
+      if (tab) {
+        tab.opener = null;
+        tab.document.documentElement.lang = 'en-IN';
+        tab.document.title = 'Creating Google Sheet';
+        tab.document.body.style.cssText = 'font:1rem/1.6 system-ui;margin:10vh 8vw';
+        const heading = tab.document.createElement('h1');
+        heading.textContent = 'Creating your Google Sheet…';
+        tab.document.body.append(heading, 'You can keep using the timesheet while it opens.');
+      }
+      return tab;
+    } catch {
+      return tab;
+    }
   }
   async function exportGoogleSheet(button) {
     const key = sheetExportKey(),
@@ -793,10 +818,11 @@
       year = fiscal(S.date);
     let item = sheetExports.get(key);
     if (item?.pending) return;
+    const tab = openSheetWindow();
     if (!item || item.url) item = { request: uid() };
     item.pending = true;
     sheetExports.set(key, item);
-    const menu = button.closest('details');
+    const menu = button.closest('details') || $('#export-menu');
     menu.open = false;
     menu.querySelector('summary').focus();
     displaySheetExport();
@@ -808,8 +834,26 @@
         format: 'sheets',
         request: item.request
       });
-      item.url = data.url;
+      const target = new URL(data.url);
+      if (
+        target.origin !== 'https://docs.google.com' ||
+        !/^\/spreadsheets\/d\/[\w-]+\/edit$/.test(target.pathname)
+      )
+        throw Error('Google returned an incomplete link. Try the export again.');
+      item.url = target.href;
+      if (tab && !tab.closed) {
+        try {
+          tab.location.href = item.url;
+        } catch {
+          try {
+            tab.close();
+          } catch {}
+        }
+      }
     } catch (err) {
+      try {
+        tab?.close();
+      } catch {}
       item.error = err.message || 'The Google Sheet could not be created. Try again.';
     } finally {
       item.pending = false;
@@ -966,14 +1010,14 @@
       const asOf = S.balanceDate || S.today;
       const restoreDate = document.activeElement?.id === 'balance-date';
       $('#main').innerHTML =
-        '<div class="leave-dashboard"><h1>Leaves dashboard</h1><p role="status">Loading team balances…</p></div>';
+        '<div class="leave-dashboard"><h1>Dashboard</h1><p role="status">Loading team balances…</p></div>';
       let data;
       try {
         data = await api('dashboard', { date: asOf });
       } catch (error) {
         if (seq === S.seq)
           $('#main').innerHTML =
-            '<div class="leave-dashboard"><h1>Leaves dashboard</h1><p role="alert">' +
+            '<div class="leave-dashboard"><h1>Dashboard</h1><p role="alert">' +
             esc(error.message) +
             '</p><button data-page="dashboard">Try again</button></div>';
         return;
@@ -1025,6 +1069,7 @@
     const el = e.target.closest('button,a');
     if (!el) return;
     if (el.id === 'appearance-trigger') return appearanceDialog(el);
+    if (el.dataset.profilePanel) return selectProfilePanel(el.dataset.profilePanel);
     if (el.dataset.mailTab) return emailTab(el.dataset.mailTab);
     if (el.hasAttribute('data-refresh-meetings'))
       return fetchMeetings(el.closest('[data-meetings]'), true);
@@ -1203,7 +1248,6 @@
     if (e.target.dataset.field) paintSelection(e.target.dataset.date);
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'guide-clock') return tryGuideTime(e.target);
     if (e.target.matches('.hr-date input'))
       e.target.nextElementSibling.textContent = e.target.value
         ? longDate(e.target.value)

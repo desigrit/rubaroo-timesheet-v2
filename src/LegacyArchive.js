@@ -158,8 +158,15 @@ function sourceArchivePage_(db, a) {
   return { start: found.value.start, rows: JSON.parse(found.value.data) };
 }
 function verifyTimesheetTransfer() {
-  const ctx = ownerContext_(),
-    id = PropertiesService.getScriptProperties().getProperty('LEGACY_STAGED_FILE_ID');
+  return verifyLegacyTransfer_(ownerContext_(), false);
+}
+function verifyHistoricalFinancialYear() {
+  return verifyLegacyTransfer_(ownerContext_(), true);
+}
+function verifyLegacyTransfer_(ctx, annual) {
+  const id = PropertiesService.getScriptProperties().getProperty(
+    annual ? 'HISTORY_STAGED_FILE_ID' : 'LEGACY_STAGED_FILE_ID'
+  );
   if (!id) throw Error('Stage a workbook snapshot first.');
   const raw = DriveApp.getFileById(id).getBlob().getDataAsString(),
     review = JSON.parse(raw),
@@ -185,9 +192,10 @@ function verifyTimesheetTransfer() {
     assignedCarryDates = 0;
   for (const p of review.people) {
     const actor = roster.find((x) => x.email === p.email);
-    if (!actor || actor.active !== p.active)
+    if (!actor || (!annual && actor.active !== p.active))
       throw Error('The source roster status differs for ' + p.name);
     const dates = Object.keys(p.days);
+    const ledger = annual ? ctx.db.get('books/' + actor.id + '~' + review.year)?.value.events || {} : {};
     for (let i = 0; i < dates.length; i += 60) {
       const group = dates.slice(i, i + 60),
         paths = group.map((d) => 'entries/' + actor.id + '~' + d),
@@ -199,6 +207,9 @@ function verifyTimesheetTransfer() {
           !actual ||
           !equalObjects_(actual.fields, original.fields) ||
           actual.earn !== original.earned ||
+          (annual &&
+            ((ledger[date]?.earn || 0) !== original.earned ||
+              (ledger[date]?.leave || '') !== original.fields.leave)) ||
           !original.sources.every((ref) => actual.sources.some((v) => equalObjects_(v, ref)))
         )
           throw Error('A dated entry differs for ' + p.name + ' on ' + date);
@@ -207,7 +218,16 @@ function verifyTimesheetTransfer() {
     }
     entries += dates.length;
   }
+  if (annual) {
+    if (!ctx.db.get('config/policy').value.financialYears?.[review.year])
+      throw Error('The historical financial year is missing.');
+    const retained = ctx.db.many(review.retain.map((row) => row.path));
+    for (const row of review.retain)
+      if (retained[row.path]?.token !== row.entry || retained[row.path].value.earn !== row.earn)
+        throw Error('Review a pre-existing historical entry before signing off.');
+  }
   const summary = {
+    ...(annual ? { year: review.year, ...review.counts } : {}),
     people: review.people.length,
     active: review.people.filter((p) => p.active).length,
     entries,
@@ -221,4 +241,5 @@ function verifyTimesheetTransfer() {
   };
   ctx.db.commit([put_(state.path, { ...state.value, verification: summary }, state)]);
   console.info('Verified timesheet transfer ' + JSON.stringify(summary));
+  return summary;
 }

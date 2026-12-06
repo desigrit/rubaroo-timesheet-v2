@@ -43,9 +43,9 @@ Open the account menu at the top of the timesheet to see the signed-in Workspace
 
 The app preserves dated check-in and check-out, calculated hours, multiline activities, leave, separate comp-off earned and used, and reflections. A checkout must follow the check-in to calculate hours on that day. The financial year runs from 1 April through 31 March. Staff can browse earlier months and years.
 
-Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on Leaves dashboard. If an owner enables a personal timesheet for it in Staff and access, it opens on Home. An archived employee loses access and their previous records remain available to HR.
+Active colleagues can read each other's full entries and leave balances. A supervisor or mentor has ordinary staff permissions. HR can correct entries with a reason, maintain staff and effective-dated policies, and review corrections and deliveries. Only an owner assigns administrative roles. The shared People Team owner account opens on Dashboard. If an owner enables a personal timesheet for it in Staff and access, it opens on Home. An archived employee loses access and their previous records remain available to HR.
 
-Open **Leaves dashboard** to compare Casual Leave, Care Leave and comp-off for any date. The team bars show total days used divided by total days earned in the Indian financial year. Expand **Expired comp-off** for unused amounts and open a person's details for earning and expiry dates. Staff balances include valid carry-forward credits and corrections. On phones, choose a leave type above the staff table. Add `?view=dashboard` to the deployment URL to link straight to this view.
+Open **Dashboard** to compare Casual Leave, Care Leave and comp-off for any date. The team bars show total days used divided by total days earned in the Indian financial year. Expand **Expired comp-off** for unused amounts and open a person's details for earning and expiry dates. Staff balances include valid carry-forward credits and corrections. On phones, choose a leave type above the staff table. Add `?view=dashboard` to the deployment URL to link straight to this view.
 
 **Team** shows joining dates, birthdays and anniversaries. HR can expand **Inactive** at the bottom to open former staff records. **Instructions** explains daily entries, leave and comp-off using the current rules. Check-in and check-out accept compact or punctuated times such as `1930`, `19:30` or `7.30 pm`. The editor displays all three as `7:30 pm` in India time.
 
@@ -55,7 +55,7 @@ Autosave groups nearby keystrokes for each date. Pending edits survive date chan
 
 ## Leave, comp-off and email
 
-Care Leave accrues monthly from joining. Casual Leave accrues after probation. HR maintains annual allowances, joining dates, hard thresholds, holidays and effective dates. Saved historical earnings retain the rule applied to them. Staff can enter full or half days of leave. The shared Leaves dashboard is HR's month-end report.
+Care Leave accrues monthly from joining. Casual Leave accrues after probation. HR maintains annual allowances, joining dates, hard thresholds, holidays and effective dates. Saved historical earnings retain the rule applied to them. Staff can enter full or half days of leave. The shared Dashboard is HR's month-end report.
 
 A booking uses the oldest eligible comp-off credits on the leave date. Credits retain their original 60-day window across 1 April. New earnings settle earlier shortfalls before becoming available. A correction to a full day restores the exact unused part of the original credits. HR can adjust balances and correct credit or settlement allocations. The ledger, entries, audit records and notification request are committed together.
 
@@ -63,11 +63,11 @@ Welcome emails include the new employee's link and copy the configured superviso
 
 ## Export a timesheet
 
-In a person's calendar, choose the financial year beside the account menu. Open **Export** and choose New Google Sheet, Excel (.xlsx) or PDF (.pdf). The People Team owns each new Google Sheet and the colleague who exports it gets edit access. Changes to the exported copy stay in that copy. Anyone with access to the timesheet can export that financial year. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
+In a person's calendar, choose the financial year beside the account menu. Open **Export** and choose New Google Sheet, Excel (.xlsx) or PDF (.pdf). The sheet opens in a new tab. An **Open Google Sheet** link also appears in the calendar. The People Team owns each new Google Sheet and the colleague who exports it gets edit access. Changes to the exported copy stay in that copy. Anyone with access to the timesheet can export that financial year. The export includes daily hours, activities, leave, comp-off, reflections and holidays.
 
 ## View or restore a backup
 
-In **HR → Nightly backup**, choose **View backups** to download a complete ZIP, or **Open backup folder in Drive** to browse the underlying files with your Drive account. Keep each ZIP intact.
+In **HR → Backup and restore**, choose **View backups** to download a complete ZIP, or **Open backup folder in Drive** to browse the underlying files with your Drive account. Keep each ZIP intact.
 
 To recover the live timesheet, HR uploads the ZIP under **Restore backup**. Older ZIPs downloaded directly from a Drive backup folder can also be verified against their original manifest. If an upload stops, select the same ZIP to resume. Review the date, entry count and annual leave ledgers, then select **Restore live timesheets**. Closing the review leaves the live data in place.
 
@@ -77,7 +77,9 @@ The restore reads the staged records back and publishes them together. It restor
 
 To transfer a workbook as supplied, set LEGACY_SHEET_IDS and run **reviewTimesheetHistory** as the owner. This stages a private snapshot in Drive and sets LEGACY_STAGED_FILE_ID. Run **transferTimesheetHistory** until it completes, then run **verifyTimesheetTransfer**. The verification reads back each archived page and each imported daily entry from Firestore. It records the counts, roster status and holiday checks.
 
-The transfer copies every source tab, including hidden tabs, with typed values, original display text, formulas and notes. HR can open **HR → Original workbook values** in the new app. Dated timesheet rows also populate staff calendars and ledgers. For a blank date in the reserved carry-forward rows, an unambiguous date in the notes can identify the workday. A day and month without a year refer to the preceding financial year. Historic Sick Leave is Care Leave. Rows that still lack a date retain their recorded hours and credits in the HR view until HR can confirm the workday. The transfer suppresses historical welcome and shortfall emails.
+The transfer copies every source tab, including hidden tabs, with typed values, original display text, formulas and notes. Dated timesheet rows also populate staff calendars and ledgers. For a blank date in the reserved carry-forward rows, an unambiguous date in the notes can identify the workday. A day and month without a year refer to the preceding financial year. Historic Sick Leave is Care Leave. Rows that still lack a date retain their recorded hours and credits in the private source archive for reconciliation. The transfer suppresses historical welcome and shortfall emails.
+
+To add a completed financial year, configure `HISTORY_SOURCE_ID` and `HISTORY_FINANCIAL_YEAR` in Script Properties. Run `stageHistoricalFinancialYear`, then run `importHistoricalFinancialYear` until complete and `verifyHistoricalFinancialYear` to reconcile the archived workbook, daily entries, leave ledger and existing carry-forward records. The annual import preserves current roster access and existing corrections. Previously unlisted staff receive inactive profiles. In workbooks with a comp-off status column, dated leave bookings determine use. The original status stays in the private archive.
 
 Set LEGACY_SHEET_IDS to the source workbook IDs, oldest first. In the editor, select **reviewTimesheetHistory** and click **Run** as the owner. The execution log gives the ID of the private JSON review file in the backup folder. The importer matches staff by Workspace email and actual dates. It retains source row references and lists conflicting copies, missing earning dates and unrecognised leave entries for HR. An identical historical credit repeated in two years counts once.
 
@@ -89,7 +91,7 @@ An Apps Script job starts a dated Drive backup nightly. It pages through a consi
 
 To verify recovery, create an empty Firestore Standard database in a separate test Google Cloud project. Grant the owner access and set RESTORE_PROJECT_ID. Run **verifyTimesheetRestore** until all parts are verified. The routine checks every restored document against its source, verifies the roster and policy, and calculates balances from the restored records. A restore fence disables outgoing mail in the test database. Retain the verified Drive copy independently of deployment ownership.
 
-Workspace covers the web app, email and Drive. Firestore's free quota covers one database per project, 1 GiB of storage, 50,000 reads per day and 20,000 writes per day. Nightly backup reads, historical records and audit growth count toward those limits. A restore recovers through the last completed copy. [Firestore quotas](https://firebase.google.com/docs/firestore/quotas) · [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas)
+Workspace covers the web app, email and Drive. Firestore's free quota covers one database per project, 1 GiB of storage, 50,000 reads per day and 20,000 writes per day. Backup and restore reads, historical records and audit growth count toward those limits. A restore recovers through the last completed copy. [Firestore quotas](https://firebase.google.com/docs/firestore/quotas) · [Apps Script quotas](https://developers.google.com/apps-script/guides/services/quotas)
 
 ## Release
 

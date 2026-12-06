@@ -43,7 +43,9 @@ test('HR composes, reviews and records email for a selected recipient and can ed
 }) => {
   await page.goto('/?as=hr-team&view=admin');
   await page.getByRole('button', { name: 'Email delivery' }).click();
+  await page.locator('#recipient-picker summary').click();
   await page.getByRole('checkbox', { name: 'Programme Associate' }).check();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Review email' }).click();
   await expect(page.getByRole('dialog')).toContainText('1 person');
   await page.getByRole('button', { name: 'Queue email' }).click();

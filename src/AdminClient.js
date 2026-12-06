@@ -36,23 +36,8 @@ function renderPersonForm(id) {
     employmentType: 'probation',
     joined: S.today
   };
-  $('#person-form').innerHTML =
-    af('Name', 'name', p.name) +
-    af('Workspace email', 'email', p.email, 'email') +
-    af('Joined', 'joined', p.joined, 'date') +
-    af('Position', 'position', p.position) +
-    af('Supervisor emails', 'supervisor', p.supervisor) +
-    af('Supervisor name', 'supervisorName', p.supervisorName) +
-    af('Mentor', 'mentor', p.mentor) +
-    af('Birthday', 'birthday', p.birthday, 'date') +
-    af('Anniversary', 'anniversary', p.anniversary, 'date') +
-    '<label class="field">Access<select name="role" ' +
-    (S.actor.role !== 'owner' ? 'disabled' : '') +
-    '>' +
-    ['staff', 'hr', 'owner']
-      .map((r) => '<option' + selected(r, p.role) + '>' + r + '</option>')
-      .join('') +
-    '</select></label><label class="field">Employee type<select name="employmentType">' +
+  const membership =
+    '<label class="field">Employee type<select name="employmentType">' +
     ['active', 'probation', 'inactive']
       .map(
         (t) =>
@@ -66,14 +51,101 @@ function renderPersonForm(id) {
           '</option>'
       )
       .join('') +
-    '</select></label>' +
-    af('First day after probation', 'probationEnd', p.casualFrom || '', 'date') +
-    '<label><input type="checkbox" name="hasTimesheet" ' +
-    (p.hasTimesheet !== false ? 'checked' : '') +
-    '> Include in employee timesheets and leave balances</label>' +
-    af('Leaving date', 'ended', p.ended, 'date') +
-    adButton('person', 'Apply staff change');
+    '</select></label>';
+  const role =
+    '<label class="field">Access<select name="role" ' +
+    (S.actor.role !== 'owner' ? 'disabled' : '') +
+    '>' +
+    ['staff', 'hr', 'owner']
+      .map(
+        (r) =>
+          '<option value="' +
+          r +
+          '"' +
+          selected(r, p.role) +
+          '>' +
+          { staff: 'Staff', hr: 'HR', owner: 'Owner' }[r] +
+          '</option>'
+      )
+      .join('') +
+    '</select></label>';
+  const panels = [
+    [
+      'profile',
+      'Profile',
+      af('Name', 'name', p.name, 'text', 'required maxlength="150"') +
+        af('Workspace email', 'email', p.email, 'email', 'required') +
+        af('Birthday', 'birthday', p.birthday, 'date') +
+        af('Anniversary', 'anniversary', p.anniversary, 'date')
+    ],
+    [
+      'employment',
+      'Employment',
+      af('Position', 'position', p.position) +
+        af('Joined', 'joined', p.joined, 'date', 'required') +
+        membership +
+        af('First day after probation', 'probationEnd', p.casualFrom || '', 'date') +
+        af('Leaving date', 'ended', p.ended, 'date')
+    ],
+    [
+      'reporting',
+      'Reporting',
+      af('Supervisor name', 'supervisorName', p.supervisorName) +
+        af('Supervisor emails', 'supervisor', p.supervisor) +
+        af('Mentor', 'mentor', p.mentor)
+    ],
+    [
+      'access',
+      'Access',
+      role +
+        '<label class="staff-inclusion"><input type="checkbox" name="hasTimesheet" ' +
+        (p.hasTimesheet !== false ? 'checked' : '') +
+        '> Include in employee timesheets and leave balances</label>'
+    ]
+  ];
+  const area = $('#person-form');
+  const section = S.hrPerson === id ? S.personPanel || 'profile' : 'profile';
+  S.hrPerson = id;
+  area.innerHTML =
+    '<div class="profile-sections" role="group" aria-label="Staff details">' +
+    panels
+      .map(
+        ([key, label]) =>
+          '<button type="button" data-profile-panel="' +
+          key +
+          '" aria-controls="staff-' +
+          key +
+          '">' +
+          label +
+          '</button>'
+      )
+      .join('') +
+    '</div>' +
+    panels
+      .map(
+        ([key, label, form]) =>
+          '<fieldset class="profile-fields" id="staff-' +
+          key +
+          '" data-profile-form="' +
+          key +
+          '"><legend>' +
+          label +
+          '</legend>' +
+          form +
+          '</fieldset>'
+      )
+      .join('') +
+    '<div class="profile-footer">' +
+    adButton('person', id ? 'Save staff changes' : 'Add staff member') +
+    '</div>';
+  selectProfilePanel(section);
   personDates();
+}
+function selectProfilePanel(key) {
+  S.personPanel = key;
+  for (const button of all('[data-profile-panel]'))
+    button.setAttribute('aria-pressed', String(button.dataset.profilePanel === key));
+  for (const panel of all('[data-profile-form]')) panel.hidden = panel.dataset.profileForm !== key;
 }
 function personDates() {
   const type = $('#person-form [name=employmentType]').value;
@@ -104,8 +176,7 @@ const hrGroups = [
     [
       ['mail', 'Email delivery'],
       ['history', 'Correction history'],
-      ['backup', 'Nightly backup'],
-      ['source', 'Original workbook values']
+      ['backup', 'Backup and restore']
     ]
   ]
 ];
@@ -143,6 +214,42 @@ function readHolidayRows() {
     date: $('[name=holiday-date]', row).value,
     name: $('[name=holiday-name]', row).value
   }));
+}
+function leaveTypeRow(code = '', name = '') {
+  const bank = ['casual', 'care', 'comp'].includes(code);
+  return `<div class="leave-type-row" data-type-code="${esc(code)}"><label class="field">Leave name<input name="leave-name" required maxlength="70" value="${esc(name)}" placeholder="Leave name"></label>${bank ? '<span class="tracked-type">Tracked balance</span>' : '<button type="button" data-admin="remove-type" aria-label="Remove ' + esc(name || 'leave type') + '" title="Remove leave type">×</button>'}</div>`;
+}
+function readLeaveTypes() {
+  const rows = all('.leave-type-row');
+  const names = new Set(),
+    codes = new Set(rows.map((r) => r.dataset.typeCode).filter(Boolean));
+  const pairs = [];
+  for (const row of rows) {
+    const input = row.querySelector('input'),
+      name = input.value.trim(),
+      folded = name.toLocaleLowerCase('en-IN');
+    if (!name || names.has(folded)) {
+      input.focus();
+      throw Error(name ? 'Give each leave type a different name.' : 'Enter a leave name.');
+    }
+    names.add(folded);
+    let code = row.dataset.typeCode;
+    if (!code) {
+      const base = (
+        folded
+          .normalize('NFKD')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .replace(/^[^a-z]+/, '') || 'leave'
+      ).slice(0, 26);
+      code = base;
+      for (let n = 2; codes.has(code) || ['prototype', 'constructor'].includes(code); n++)
+        code = base + '-' + n;
+      codes.add(code);
+    }
+    pairs.push([code, name]);
+  }
+  return Object.fromEntries(pairs);
 }
 function syncReminderAction() {
   const action = $('#year-reminder [data-action=review-fy]');
@@ -182,7 +289,7 @@ function renderAdmin() {
     staff:
       '<label class="field">Staff member<select id="admin-person"><option value="">New staff member</option>' +
       opts +
-      '</select></label><div id="person-form" class="adminform"></div>',
+      '</select></label><div id="person-form" class="person-workspace"></div>',
     year: '<div id="year-form"></div>',
     'leave-calendar':
       '<p class="sub">Staff can add their recorded leave to this shared Google Calendar. Give the People Team permission to make changes to events.</p>' +
@@ -202,13 +309,11 @@ function renderAdmin() {
       ]
         .map(([label, k]) => af(label, k, v[k], 'number', 'min="0"'))
         .join('') +
-      '<label class="field wide">Leave types, one code and name per line<textarea name="types">' +
-      esc(
-        Object.entries(v.types)
-          .map(([k, n]) => k + ' = ' + n)
-          .join('\n')
-      ) +
-      '</textarea></label><label class="field wide">Staff instructions<textarea name="instructions">' +
+      '<section class="wide leave-types" aria-labelledby="leave-types-title"><h3 id="leave-types-title">Leave types</h3><div id="leave-types-rows">' +
+      Object.entries(v.types)
+        .map(([code, name]) => leaveTypeRow(code, name))
+        .join('') +
+      '</div><button type="button" data-admin="add-type">Add leave type</button></section><label class="field wide">Staff instructions<textarea name="instructions">' +
       esc(s.instructions || '') +
       '</textarea></label>' +
       af('Reason', 'reason') +
@@ -242,8 +347,7 @@ function renderAdmin() {
           esc(a.backupUrl) +
           '" target="_blank" rel="noopener">Open backup folder in Drive</a>'
         : '') +
-      '</div>',
-    source: '<button data-admin="source-index">Browse workbook</button><div id="source-view"></div>'
+      '</div>'
   };
   const links = hrGroups
     .map(
@@ -269,7 +373,9 @@ function renderAdmin() {
   S.mailHistory = a.mail.slice(0, 30);
   S.mailCursor = a.mail.length > 30 ? { created: a.mail[29].date, id: a.mail[29].id } : null;
   emailTab(S.mailTab || 'send');
-  renderPersonForm('');
+  const chosen = a.people.some((p) => p.id === S.hrPerson) ? S.hrPerson : '';
+  $('#admin-person').value = chosen;
+  renderPersonForm(chosen);
   financeFields();
   renderYearForm();
   selectHrSection(S.hrSection || 'staff');
@@ -295,127 +401,6 @@ function financeFields() {
     days.removeAttribute('min');
     days.removeAttribute('max');
   }
-}
-async function openSourceWorkbooks() {
-  S.sourceBooks = await api('sourceWorkbooks');
-  const view = $('#source-view');
-  if (!view) return;
-  if (!S.sourceBooks.length) {
-    view.textContent = 'No workbook transfer has completed.';
-    return;
-  }
-  const options = S.sourceBooks
-    .flatMap((book, b) =>
-      book.tabs.map(
-        (tab, t) =>
-          '<option value="' +
-          b +
-          ':' +
-          t +
-          '"' +
-          (b === 0 && tab.title === 'Dashboard' ? ' selected' : '') +
-          '>' +
-          esc(tab.workbook + ' / ' + tab.title) +
-          '</option>'
-      )
-    )
-    .join('');
-  const issues = S.sourceBooks[0].issues;
-  view.innerHTML =
-    (issues.length
-      ? '<h3>Source row notes</h3><ul>' +
-        issues
-          .map(
-            (i) =>
-              '<li>' +
-              esc(
-                i.name +
-                  ' · ' +
-                  (i.tab || 'Employees') +
-                  (i.row ? ' row ' + i.row : '') +
-                  ' · ' +
-                  i.reason +
-                  (i.earned
-                    ? ' Recorded comp-off: ' + i.earned + ' day' + (i.earned === 1 ? '' : 's') + '.'
-                    : '')
-              ) +
-              '</li>'
-          )
-          .join('') +
-        '</ul>'
-      : '') +
-    '<label class="field">Source tab<select id="source-tab">' +
-    options +
-    '</select></label><div id="source-rows"></div>';
-  $('#source-tab').addEventListener('change', () => showSourcePage(0).catch(onError));
-  await showSourcePage(0);
-}
-async function showSourcePage(page) {
-  const select = $('#source-tab'),
-    selected = select.value;
-  const [bookIndex, tabIndex] = selected.split(':').map(Number),
-    book = S.sourceBooks[bookIndex],
-    tab = book.tabs[tabIndex];
-  const serial = (S.sourceRequest || 0) + 1;
-  S.sourceRequest = serial;
-  const result = await api('sourcePage', { batch: book.batch, tab: tabIndex, page });
-  if (!select.isConnected || select.value !== selected || S.sourceRequest !== serial) return;
-  const pane = $('#source-rows');
-  if (!result.rows.length) {
-    pane.textContent = 'This tab contains no values.';
-    return;
-  }
-  const columnName = (i) => {
-    let label = '';
-    for (let n = i + 1; n; n = Math.floor((n - 1) / 26))
-      label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
-    return label;
-  };
-  const headers = Array.from(
-    { length: tab.columns },
-    (_, i) => '<th scope="col">' + columnName(i) + '</th>'
-  ).join('');
-  const rows = result.rows
-    .map(
-      (r, i) =>
-        '<tr><th scope="row">' +
-        (result.start + i) +
-        '</th>' +
-        Array.from({ length: tab.columns }, (_, j) => {
-          const c = r[j];
-          return (
-            '<td' +
-            (c?.formula || c?.note
-              ? ' title="' + esc([c.formula, c.note].filter(Boolean).join('\n')) + '"'
-              : '') +
-            '>' +
-            esc(c?.d ?? c?.v ?? '') +
-            '</td>'
-          );
-        }).join('') +
-        '</tr>'
-    )
-    .join('');
-  pane.innerHTML =
-    '<div class="bar"><button data-admin="source-page" data-number="' +
-    (page - 1) +
-    '"' +
-    (page === 0 ? ' disabled' : '') +
-    '>Previous rows</button><span>Rows ' +
-    result.start +
-    ' to ' +
-    (result.start + result.rows.length - 1) +
-    ' of ' +
-    tab.rows +
-    '</span><button data-admin="source-page" data-number="' +
-    (page + 1) +
-    '"' +
-    (page + 1 >= tab.pages ? ' disabled' : '') +
-    '>Next rows</button></div><div class="source-scroll" role="region" aria-label="Original workbook rows" tabindex="0"><table class="simple"><thead><tr><th scope="col">Row</th>' +
-    headers +
-    '</tr></thead><tbody>' +
-    rows +
-    '</tbody></table></div>';
 }
 document.addEventListener('change', (e) => {
   if (e.target.matches('#person-form [name=employmentType]')) personDates();
@@ -471,6 +456,19 @@ async function adminClick(el) {
     }
     if (action.startsWith('mail-')) return await emailCommand(action, el);
     if (action.startsWith('backup-')) return await backupAction(action, el);
+    if (action === 'add-type') {
+      const list = $('#leave-types-rows');
+      list.insertAdjacentHTML('beforeend', leaveTypeRow());
+      list.lastElementChild.querySelector('input').focus();
+      return;
+    }
+    if (action === 'remove-type') {
+      const row = el.closest('.leave-type-row'),
+        next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next?.querySelector('input') || $('[data-admin=add-type]')).focus();
+      return;
+    }
     if (action === 'add-holiday') {
       $('#holiday-rows').insertAdjacentHTML('beforeend', holidayRow());
       $('#no-holidays').hidden = true;
@@ -498,27 +496,27 @@ async function adminClick(el) {
       announce('Financial year updated');
       return await show('admin', false);
     }
-    if (action === 'source-index') {
-      await openSourceWorkbooks();
-      return;
-    }
-    if (action === 'source-page') {
-      await showSourcePage(Number(el.dataset.number));
-      return;
-    }
     if (action === 'person') {
       const id = $('#admin-person').value,
         old = S.admin.people.find((p) => p.id === id),
         f = formValues('#person-form');
-      await api('person', {
+      for (const input of all('#person-form input, #person-form select')) {
+        if (!input.disabled && !input.checkValidity()) {
+          selectProfilePanel(input.closest('[data-profile-form]').dataset.profileForm);
+          input.reportValidity();
+          return;
+        }
+      }
+      const saved = await api('person', {
         request: uid(),
         base: old?.revision || 0,
         person: { ...f, id }
       });
+      S.hrPerson = saved.id;
       S.people = (await api('bootstrap')).people;
     } else if (action === 'policy') {
       const f = formValues('#policy-form'),
-        v = { from: f.from, types: pairs(f.types) };
+        v = { from: f.from, types: readLeaveTypes() };
       for (const k of [
         'halfMinutes',
         'fullMinutes',

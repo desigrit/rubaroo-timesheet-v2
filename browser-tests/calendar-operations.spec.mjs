@@ -149,7 +149,7 @@ test('March financial-year banner and HR calendar work on desktop and mobile', a
   await expect(page.locator('.year-state')).toHaveAttribute('data-state', 'confirmed');
   await page.locator('.year-state').screenshot({ path: 'test-results/screens/reviewed-state.png' });
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Leaves dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(review).toBeHidden();
   await page.goto(url + '?as=staff-one&date=2027-08-15');
   await expect(page.locator('.mobile-form')).toContainText('Independence Day');

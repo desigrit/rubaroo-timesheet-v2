@@ -12,10 +12,10 @@ function backupError(error) {
 async function renderBackupList(opener, more = false) {
   if (!more) {
     backupPage = { items: [], cursor: '' };
-    modal('Nightly backups', '<p id="backup-progress" role="status">Loading backups…</p>', opener);
+    modal('Backup and restores', '<p id="backup-progress" role="status">Loading backups…</p>', opener);
   }
   const page = await api('backups', { cursor: backupPage.cursor });
-  if (!dialog.open || $('#dialog-title').textContent !== 'Nightly backups') return;
+  if (!dialog.open || $('#dialog-title').textContent !== 'Backup and restores') return;
   backupPage.items.push(...page.items);
   backupPage.cursor = page.cursor;
   const sorted = backupPage.items.slice().sort((a, b) => b.snapshot.localeCompare(a.snapshot));
@@ -49,7 +49,9 @@ async function downloadBackup(folder) {
       'Rubaroo Timesheet ' + stamp + '.zip',
       fflate.zipSync(files, { level: 0 }),
       'application/zip',
-      dialog.open && $('#dialog-title').textContent === 'Nightly backups' ? $('#backup-progress') : null,
+      dialog.open && $('#dialog-title').textContent === 'Backup and restores'
+        ? $('#backup-progress')
+        : null,
       'Download the backup ZIP'
     );
   } finally {
@@ -79,7 +81,7 @@ function restoreForm(job) {
       : '<p>' +
         (pending
           ? 'Select the same ZIP to resume verification.'
-          : 'Choose a ZIP from Nightly backups or the Rubaroo backup folder. You can review the verified records before restoring.') +
+          : 'Choose a ZIP from Backup and restores or the Rubaroo backup folder. You can review the verified records before restoring.') +
         '</p><label class="field">Backup ZIP file<input type="file" id="restore-file" accept=".zip,application/zip"></label>' +
         discard) +
     '<p id="backup-progress" role="status" aria-live="polite"></p></div>';

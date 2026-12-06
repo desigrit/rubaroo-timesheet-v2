@@ -112,7 +112,7 @@ test('New Google Sheet is first and a lost response retries the same colleague a
   await expect(link).not.toHaveAttribute('href', original);
   expect(requests[2].request).not.toBe(requests[0].request);
 });
-test('navigation holds its position and HR can work through one staff section at a time', async ({
+test('navigation holds its position and HR can edit leave types and select email recipients', async ({
   page
 }) => {
   await page.goto('/?as=hr-team&view=admin');
@@ -136,14 +136,6 @@ test('navigation holds its position and HR can work through one staff section at
   await expect(page.locator('.header-year')).not.toContainText('Financial year');
   await expect(page.getByText('Original workbook values', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Backup and restore' })).toBeVisible();
-  await page.getByLabel('Staff member', { exact: true }).selectOption('staff-two');
-  const name = page.locator('#person-form [name=name]');
-  await name.fill('Draft profile');
-  await page.getByRole('button', { name: 'Reporting', exact: true }).click();
-  await expect(name).toBeHidden();
-  await expect(page.getByLabel('Supervisor name', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Profile', exact: true }).click();
-  await expect(name).toHaveValue('Draft profile');
   await page.getByRole('button', { name: 'Leave rules', exact: true }).click();
   const originalRows = await page.locator('.leave-type-row').count();
   await page.getByRole('button', { name: 'Add leave type', exact: true }).click();
@@ -164,6 +156,120 @@ test('navigation holds its position and HR can work through one staff section at
   await expect(page.getByRole('button', { name: 'Remove all recipients' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove all recipients' }).click();
   await expect(page.locator('#recipient-summary')).toHaveText('Choose recipients');
+});
+
+test('staff details stay together, reflow on phones and save as one form', async ({
+  page,
+  browserName
+}) => {
+  const writes = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api') {
+      const call = request.postDataJSON();
+      if (call.method === 'person') writes.push(call.params.person);
+    }
+  });
+  await page.goto('http://127.0.0.1:4175/?as=hr-team&view=admin');
+  const form = page.getByRole('form', { name: 'Staff details' });
+  const field = (name) => form.locator('[name="' + name + '"]');
+  await expect(form.locator('legend')).toHaveText(['Profile', 'Employment', 'Reporting', 'Access']);
+  for (const title of ['Profile', 'Employment', 'Reporting', 'Access'])
+    await expect(form.getByRole('group', { name: title, exact: true })).toBeVisible();
+  await expect(form.getByRole('button')).toHaveCount(1);
+  await form.getByRole('button', { name: 'Add staff member' }).click();
+  await expect(field('name')).toBeFocused();
+  expect(writes).toHaveLength(0);
+  await field('name').fill('Meera Rao');
+  await field('email').fill('meera.rao@example.org');
+  await field('birthday').fill('1993-08-17');
+  await field('anniversary').fill('2021-02-14');
+  await field('position').fill('Youth Programme Facilitator');
+  await field('joined').fill('2026-11-10');
+  await field('probationEnd').fill('2027-02-10');
+  await field('supervisorName').fill('Dev Shah');
+  await field('supervisor').fill('dev.shah@example.org');
+  await field('mentor').fill('Asha Iyer');
+  await expect(field('ended')).toBeHidden();
+  await expect(field('role')).toBeDisabled();
+  for (const width of [1440, 900, 390, 320]) {
+    await page.setViewportSize({ width, height: 880 });
+    const geometry = await form.evaluate((el) => {
+      const cell = (name) =>
+        el
+          .querySelector('[name="' + name + '"]')
+          .closest('label')
+          .getBoundingClientRect();
+      const pairs = [
+        ['name', 'email'],
+        ['birthday', 'anniversary'],
+        ['position', 'employmentType'],
+        ['joined', 'probationEnd'],
+        ['supervisorName', 'supervisor']
+      ];
+      return {
+        pairs: pairs.map(([a, b]) => {
+          const first = cell(a),
+            second = cell(b);
+          return {
+            sideBySide: Math.abs(first.y - second.y) < 2 && first.right <= second.left,
+            stacked: Math.abs(first.x - second.x) < 2 && first.bottom <= second.top
+          };
+        }),
+        wide: el.clientWidth >= 32 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+        pageWidth: document.documentElement.scrollWidth
+      };
+    });
+    expect(geometry.pageWidth).toBeLessThanOrEqual(width);
+    if (width === 1440) expect(geometry.wide).toBe(true);
+    if (width <= 390) expect(geometry.wide).toBe(false);
+    for (const pair of geometry.pairs) expect(geometry.wide ? pair.sideBySide : pair.stacked).toBe(true);
+    if (browserName === 'chromium' && [1440, 390].includes(width)) {
+      await mkdir('test-results/screens', { recursive: true });
+      await page.evaluate(() => {
+        document.activeElement.blur();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
+      await page.screenshot({
+        path: 'test-results/screens/staff-form-' + (width === 1440 ? 'desktop' : 'phone') + '.png',
+        fullPage: true
+      });
+    }
+  }
+  await field('employmentType').selectOption('active');
+  await expect(field('probationEnd')).toBeHidden();
+  await expect(field('ended')).toBeHidden();
+  await field('employmentType').selectOption('inactive');
+  await field('ended').fill('2026-12-01');
+  await field('hasTimesheet').uncheck();
+  await field('mentor').press('Enter');
+  await expect(form.getByRole('button', { name: 'Save staff changes' })).toBeVisible();
+  const person = await page.locator('#admin-person').inputValue();
+  expect(person).toBeTruthy();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    name: 'Meera Rao',
+    email: 'meera.rao@example.org',
+    joined: '2026-11-10',
+    employmentType: 'inactive',
+    ended: '2026-12-01',
+    role: 'staff',
+    hasTimesheet: false,
+    supervisorName: 'Dev Shah',
+    mentor: 'Asha Iyer'
+  });
+  await field('mentor').fill('Priya Nair');
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api') && r.request().postDataJSON()?.method === 'person'
+  );
+  await form.getByRole('button', { name: 'Save staff changes' }).click();
+  const response = await saved;
+  expect((await response.json()).ok).toBe(true);
+  await page.reload();
+  await page.locator('#admin-person').selectOption(person);
+  await expect(field('mentor')).toHaveValue('Priya Nair');
+  await expect(field('ended')).toHaveValue('2026-12-01');
+  await expect(field('hasTimesheet')).not.toBeChecked();
+  expect(writes).toHaveLength(2);
 });
 
 test('display mode follows the device, persists locally per account and updates other tabs', async ({

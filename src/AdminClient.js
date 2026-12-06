@@ -53,7 +53,7 @@ function renderPersonForm(id) {
       .join('') +
     '</select></label>';
   const role =
-    '<label class="field">Access<select name="role" ' +
+    '<label class="field">Access role<select name="role" ' +
     (S.actor.role !== 'owner' ? 'disabled' : '') +
     '>' +
     ['staff', 'hr', 'owner']
@@ -69,91 +69,62 @@ function renderPersonForm(id) {
       )
       .join('') +
     '</select></label>';
-  const panels = [
+  const groups = [
     [
-      'profile',
       'Profile',
-      af('Name', 'name', p.name, 'text', 'required maxlength="150"') +
+      af('Name', 'name', p.name, 'text', 'required maxlength="100"') +
         af('Workspace email', 'email', p.email, 'email', 'required') +
         af('Birthday', 'birthday', p.birthday, 'date') +
         af('Anniversary', 'anniversary', p.anniversary, 'date')
     ],
     [
-      'employment',
       'Employment',
       af('Position', 'position', p.position) +
-        af('Joined', 'joined', p.joined, 'date', 'required') +
         membership +
+        af('Joined', 'joined', p.joined, 'date', 'required') +
         af('First day after probation', 'probationEnd', p.casualFrom || '', 'date') +
         af('Leaving date', 'ended', p.ended, 'date')
     ],
     [
-      'reporting',
       'Reporting',
       af('Supervisor name', 'supervisorName', p.supervisorName) +
         af('Supervisor emails', 'supervisor', p.supervisor) +
         af('Mentor', 'mentor', p.mentor)
     ],
     [
-      'access',
       'Access',
       role +
         '<label class="staff-inclusion"><input type="checkbox" name="hasTimesheet" ' +
         (p.hasTimesheet !== false ? 'checked' : '') +
-        '> Include in employee timesheets and leave balances</label>'
+        '><span>Include in employee timesheets and leave balances</span></label>'
     ]
   ];
-  const area = $('#person-form');
-  const section = S.hrPerson === id ? S.personPanel || 'profile' : 'profile';
+  const form = $('#person-form');
   S.hrPerson = id;
-  area.innerHTML =
-    '<div class="profile-sections" role="group" aria-label="Staff details">' +
-    panels
+  form.innerHTML =
+    groups
       .map(
-        ([key, label]) =>
-          '<button type="button" data-profile-panel="' +
-          key +
-          '" aria-controls="staff-' +
-          key +
-          '">' +
-          label +
-          '</button>'
+        ([title, fields]) =>
+          `<fieldset class="staff-group"><legend>${title}</legend><div class="staff-fields">${fields}</div></fieldset>`
       )
       .join('') +
-    '</div>' +
-    panels
-      .map(
-        ([key, label, form]) =>
-          '<fieldset class="profile-fields" id="staff-' +
-          key +
-          '" data-profile-form="' +
-          key +
-          '"><legend>' +
-          label +
-          '</legend>' +
-          form +
-          '</fieldset>'
-      )
-      .join('') +
-    '<div class="profile-footer">' +
-    adButton('person', id ? 'Save staff changes' : 'Add staff member') +
-    '</div>';
-  selectProfilePanel(section);
+    `<div class="staff-form-actions"><button class="primary" type="submit">${id ? 'Save staff changes' : 'Add staff member'}</button></div>`;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    adminClick(form.querySelector('button[type="submit"]'), 'person').catch(onError);
+  };
   personDates();
-}
-function selectProfilePanel(key) {
-  S.personPanel = key;
-  for (const button of all('[data-profile-panel]'))
-    button.setAttribute('aria-pressed', String(button.dataset.profilePanel === key));
-  for (const panel of all('[data-profile-form]')) panel.hidden = panel.dataset.profileForm !== key;
 }
 function personDates() {
   const type = $('#person-form [name=employmentType]').value;
-  for (const [key, visible] of [
+  for (const [name, visible] of [
     ['probationEnd', type === 'probation'],
     ['ended', type === 'inactive']
-  ])
-    $('#person-form [name=' + key + ']').closest('label').hidden = !visible;
+  ]) {
+    const input = $('#person-form [name=' + name + ']');
+    input.disabled = !visible;
+    input.closest('label').hidden = !visible;
+  }
 }
 const hrGroups = [
   [
@@ -289,7 +260,7 @@ function renderAdmin() {
     staff:
       '<label class="field">Staff member<select id="admin-person" aria-label="Staff member"><option value="">New staff member</option>' +
       opts +
-      '</select></label><div id="person-form" class="person-workspace"></div>',
+      '</select></label><form id="person-form" class="person-workspace" aria-label="Staff details"></form>',
     year: '<div id="year-form"></div>',
     'leave-calendar':
       '<p class="sub">Staff can add their recorded leave to this shared Google Calendar. Give the People Team permission to make changes to events.</p>' +
@@ -442,11 +413,10 @@ function policyPreview() {
     )
     .join(' · ');
 }
-async function adminClick(el) {
+async function adminClick(el, action = el.dataset.admin) {
   if (el.disabled) return;
   el.disabled = true;
   try {
-    const action = el.dataset.admin;
     if (action === 'calendar-settings') {
       const calendar = $('#hr-leave-calendar [name=leaveCalendar]').value;
       const result = await api('setLeaveCalendar', { calendar, base: S.admin.leaveCalendar });
@@ -500,13 +470,6 @@ async function adminClick(el) {
       const id = $('#admin-person').value,
         old = S.admin.people.find((p) => p.id === id),
         f = formValues('#person-form');
-      for (const input of all('#person-form input, #person-form select')) {
-        if (!input.disabled && !input.checkValidity()) {
-          selectProfilePanel(input.closest('[data-profile-form]').dataset.profileForm);
-          input.reportValidity();
-          return;
-        }
-      }
       const saved = await api('person', {
         request: uid(),
         base: old?.revision || 0,

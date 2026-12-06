@@ -3746,4 +3746,50 @@
   .guide-copy li + li {
     margin-top: 6px;
   }
+  #tabs button,
+  .palette-dot .swatches {
+    position: relative;
+  }
+  .palette-dot .swatches {
+    pointer-events: none;
+  }
+  :root #tabs.has-indicator button[aria-current='page'] {
+    box-shadow: none;
+  }
+  .tab-indicator {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--tab-ink, var(--teal));
+    transform-origin: left center;
+    pointer-events: none;
+  }
+  :root[data-palette='pride'] .tab-indicator {
+    height: 4px;
+  }
+  @media (forced-colors: active) {
+    .tab-indicator {
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+  .ui-icon [data-cue] {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .ui-icon [data-cue='page'] {
+    transform-origin: left center;
+  }
+  .ui-icon [data-cue='handle'] {
+    transform-origin: center bottom;
+  }
+  .swatch-echo {
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--focus);
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+  }
 </style>

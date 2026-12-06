@@ -27,7 +27,7 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:browser
       - name: Check touch and keyboard interactions on WebKit
-        run: npx playwright test browser-tests/interaction.spec.mjs browser-tests/appearance-guide.spec.mjs --browser=webkit --output=test-results/webkit
+        run: npx playwright test browser-tests/interaction.spec.mjs browser-tests/appearance-guide.spec.mjs browser-tests/motion.spec.mjs --browser=webkit --output=test-results/webkit
       - uses: actions/upload-artifact@v4
         if: always()
         with:

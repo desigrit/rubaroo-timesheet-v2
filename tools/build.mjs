@@ -35,6 +35,7 @@ await write('Index.html', index);
 await write('Styles.html', await read('src/Styles.html'));
 const autosave = await read('src/Autosave.js'),
   iconSource = await read('src/Icons.js'),
+  motionSource = await read('src/Motion.js'),
   admin =
     (await read('src/AdminClient.js')) +
     '\n' +
@@ -61,6 +62,7 @@ const autosave = await read('src/Autosave.js'),
     '\n' +
     (await read('src/Client.js'))
       .replace('__ICON_CODE__', () => iconSource)
+      .replace('__MOTION_CODE__', () => motionSource)
       .replace('__ADMIN_CODE__', () => admin)
       .replace('__TEAM_CODE__', () => team)
       .replace('__DASHBOARD_CODE__', () => dashboard);

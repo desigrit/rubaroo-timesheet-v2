@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   __ICON_CODE__;
+  __MOTION_CODE__;
   const $ = (s, root = document) => root.querySelector(s),
     all = (s, root = document) => [...root.querySelectorAll(s)];
   const esc = (s) =>
@@ -925,7 +926,7 @@
     const palettes = Object.entries(appearance_.palettes)
       .map(
         ([v, name]) =>
-          `<label class="palette-dot" title="${name}"><input type="radio" data-appearance="palette" name="appearance-palette" value="${v}" aria-label="${name}"><span class="swatches" data-swatch="${v}">${uiIcon('check')}</span><small>${name}</small></label>`
+          `<label class="palette-dot" title="${name}"><input type="radio" data-appearance="palette" name="appearance-palette" value="${v}" aria-label="${name}"><span class="swatches" data-swatch="${v}"><span class="swatch-echo" data-cue="ripple" aria-hidden="true"></span>${uiIcon('check')}</span><small>${name}</small></label>`
       )
       .join('');
     modal(
@@ -997,8 +998,7 @@
     syncReminderAction();
     const seq = ++S.seq;
     const activeTab = page === 'sheet' && other() ? 'team' : page;
-    for (const b of all('nav button'))
-      b.setAttribute('aria-current', b.dataset.page === activeTab ? 'page' : 'false');
+    buttonMotion.selectTab($('#tabs'), activeTab);
     if (page === 'sheet' || page === 'home') {
       await loadSheet(scroll);
       return;
@@ -1068,7 +1068,10 @@
   function onClick(e) {
     const el = e.target.closest('button,a');
     if (!el) return;
-    if (el.id === 'appearance-trigger') return appearanceDialog(el);
+    if (el.id === 'appearance-trigger') {
+      buttonMotion.illustrate(el, 'settings-gear');
+      return appearanceDialog(el);
+    }
     if (el.dataset.mailTab) return emailTab(el.dataset.mailTab);
     if (el.hasAttribute('data-refresh-meetings'))
       return fetchMeetings(el.closest('[data-meetings]'), true);
@@ -1256,7 +1259,11 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     let task;
-    if (t.dataset.appearance) return appearance_.set(t.dataset.appearance, t.value);
+    if (t.dataset.appearance) {
+      appearance_.set(t.dataset.appearance, t.value);
+      buttonMotion.illustrate(t.closest('label'), 'appearance-' + t.dataset.appearance);
+      return;
+    }
     if (t.dataset.field) return handleField(t, true);
     if (t.id === 'fy') {
       const date = Number(t.value) === fiscal(S.today) ? S.today : t.value + '-04-01';
@@ -1480,6 +1487,14 @@
   __TEAM_CODE__;
   __DASHBOARD_CODE__;
   __ADMIN_CODE__;
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      if (event.target.id === 'export-menu' && event.target.open)
+        buttonMotion.illustrate(event.target.querySelector('summary'), 'export-icon');
+    },
+    true
+  );
   document.addEventListener('click', (event) => {
     const exporting = $('#export-menu');
     if (exporting && !event.target.closest('#export-menu')) exporting.open = false;

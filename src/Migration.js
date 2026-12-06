@@ -110,8 +110,20 @@ function legacyGrid_(rows, source, tab, originalRows = [], year) {
           leave,
           reflection: String(originalRows[index]?.[9]?.d ?? r[9] ?? '')
         });
-      const earned = Number(r[7] || 0) * 2,
-        booked = leave.startsWith('comp:') ? Number(leave.slice(-1)) : 0,
+      let earned = Number(r[7] || 0) * 2;
+      const earningCell = originalRows[index]?.[7];
+      if (earningCell?.error) {
+        const formula = String(earningCell.formula || '')
+          .replace(/\s/g, '')
+          .toUpperCase();
+        const expected = '=IF(TEXT(E' + (index + 1) + ',"HH:MM")="23:59",0.5,"")';
+        const minutes = minutes_(fields);
+        if (formula !== expected || minutes === null)
+          throw Error('Review the historical earning formula.');
+        earned = minutes === 1439 ? 1 : 0;
+        ref.recalculatedFromTimes = true;
+      }
+      const booked = leave.startsWith('comp:') ? Number(leave.slice(-1)) : 0,
         used = statusColumn ? booked : Number(r[8] || 0) * 2;
       if (
         ![0, 1, 2].includes(earned) ||
@@ -301,7 +313,8 @@ function stageHistoricalFinancialYear(sourceId, year) {
       newEntries: 0,
       overlaps: 0,
       retained: 0,
-      historicalProfiles: 0
+      historicalProfiles: 0,
+      recalculatedEarnings: 0
     };
     const retain = [];
     const identities = new Set();
@@ -326,6 +339,7 @@ function stageHistoricalFinancialYear(sourceId, year) {
       const byDate = new Map(docs.map((row) => [row.value.date, row]));
       for (const rec of Object.values(person.days)) {
         counts.entries++;
+        if (rec.sources.some((ref) => ref.recalculatedFromTimes)) counts.recalculatedEarnings++;
         const doc = byDate.get(rec.date),
           prior = doc?.value,
           event = events[rec.date];

@@ -287,7 +287,7 @@ function renderAdmin() {
     opts = optionsPeople();
   const panels = {
     staff:
-      '<label class="field">Staff member<select id="admin-person"><option value="">New staff member</option>' +
+      '<label class="field">Staff member<select id="admin-person" aria-label="Staff member"><option value="">New staff member</option>' +
       opts +
       '</select></label><div id="person-form" class="person-workspace"></div>',
     year: '<div id="year-form"></div>',

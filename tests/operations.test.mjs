@@ -99,6 +99,25 @@ test('carry-forward dates are read only from dated notes before the financial ye
   assert.equal(lib.carryDate_('', anchor), '');
   assert.equal(lib.carryDate_('26th Feb 2023', anchor), '');
   assert.equal(lib.legacyLeave_('Sick Leave - Half day'), 'care:1');
+  const rows = [
+    ['Date'],
+    ['2025-10-02', '', '09:00', '17:00', '', 'Workshop', '', '#REF!'],
+    ['2025-10-03', '', '00:00', '23:59', '', 'Residential', '', '#REF!']
+  ];
+  const original = rows.map((_, i) =>
+    Array.from({ length: 8 }, (_, j) =>
+      j === 7
+        ? { error: { type: 'REF' }, formula: '=IF(TEXT(E' + (i + 1) + ', "HH:mm")="23:59", 0.5, "")' }
+        : null
+    )
+  );
+  const parsed = lib.legacyGrid_(rows, 'sample', 'test', original, 2025);
+  assert.equal(parsed.issues.length, 0);
+  assert.equal(parsed.days['2025-10-02'].earned, 0);
+  assert.equal(parsed.days['2025-10-03'].earned, 1);
+  assert.equal(parsed.days['2025-10-02'].sources[0].recalculatedFromTimes, true);
+  original[1][7].formula = '=UNKNOWN()';
+  assert.equal(lib.legacyGrid_(rows, 'sample', 'test', original, 2025).issues.length, 1);
 });
 test('annual history reconciles carry rows and status cells while preserving roster access and corrections', () => {
   const { db, call, props } = platform();
@@ -182,7 +201,15 @@ test('annual history reconciles carry rows and status cells while preserving ros
   const counts = lib.stageHistoricalFinancialYear(sourceId, 2025);
   assert.deepEqual(
     { ...counts },
-    { people: 2, entries: 4, newEntries: 2, overlaps: 2, retained: 1, historicalProfiles: 1 }
+    {
+      people: 2,
+      entries: 4,
+      newEntries: 2,
+      overlaps: 2,
+      retained: 1,
+      historicalProfiles: 1,
+      recalculatedEarnings: 0
+    }
   );
   const staged = props.get('HISTORY_STAGED_FILE_ID');
   lib.importHistoricalFinancialYear();

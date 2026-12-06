@@ -74,7 +74,7 @@ function renderInstructions() {
       title: 'Earning and using comp-off',
       short: 'Use comp-off',
       speakers: ['Tara', 'Kabir'],
-      lines: ['Which credit do I use first?', 'The oldest eligible one is used first.'],
+      lines: ['Which credit do I use first?', 'The app uses your oldest eligible credit first.'],
       steps: [
         `Earn half a day after ${hours(p.halfMinutes)} on a weekend or holiday, or a full day after ${hours(p.fullMinutes)}. A residential workshop of ${hours(p.residentialMinutes)} on a working day earns half a day.`,
         `Credits are valid through ${p.expiryDays} days after earning. See unused, expired credits on Dashboard.`,

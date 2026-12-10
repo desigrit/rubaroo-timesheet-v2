@@ -13,6 +13,12 @@ export default defineConfig({
   webServer: [
     {
       command: 'node tools/dev.mjs',
+      env: { PORT: '4176', DEMO_ROLES: '1' },
+      url: 'http://127.0.0.1:4176/health',
+      reuseExistingServer: false
+    },
+    {
+      command: 'node tools/dev.mjs',
       env: { PORT: '4175' },
       url: 'http://127.0.0.1:4175/health',
       reuseExistingServer: false

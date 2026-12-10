@@ -38,9 +38,9 @@ function timesheetRows_(report) {
       finish === null ? null : finish / 1440,
       elapsed === null ? null : elapsed / 1440,
       entry.activities || null,
-      entry.leave || null,
-      entry.earned || null,
-      entry.used || null,
+      ...(report.leaveEligible === false
+        ? []
+        : [entry.leave || null, entry.earned || null, entry.used || null]),
       entry.reflection || null,
       report.holidays[iso] || null
     ]);
@@ -48,5 +48,7 @@ function timesheetRows_(report) {
     earned += entry.earned || 0;
     used += entry.used || 0;
   }
-  return { days, hours: minutesWorked / 1440, earned, used };
+  const columns = TIMESHEET_COLUMNS_.slice();
+  if (report.leaveEligible === false) columns.splice(6, 3);
+  return { columns, days, hours: minutesWorked / 1440, earned, used };
 }

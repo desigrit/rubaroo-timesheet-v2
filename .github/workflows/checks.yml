@@ -27,7 +27,7 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:browser
       - name: Check touch and keyboard interactions on WebKit
-        run: npx playwright test browser-tests/interaction.spec.mjs browser-tests/appearance-guide.spec.mjs browser-tests/motion.spec.mjs --browser=webkit --output=test-results/webkit
+        run: npx playwright test browser-tests/interaction.spec.mjs browser-tests/appearance-guide.spec.mjs browser-tests/motion.spec.mjs browser-tests/roles.spec.mjs --browser=webkit --output=test-results/webkit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -45,12 +45,21 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: google-github-actions/setup-gcloud@v2
         with:
           install_components: cloud-firestore-emulator
       - name: Test the production Firestore adapter
         run: |
           gcloud emulators firestore start --host-port=127.0.0.1:8085 --project=rubaroo-ci --quiet > "$RUNNER_TEMP/firestore.log" 2>&1 &
-          for i in $(seq 1 60); do curl -s http://127.0.0.1:8085 > /dev/null && break; sleep 1; done
+          emulator=$!
+          for i in $(seq 1 60); do
+            curl -s http://127.0.0.1:8085 > /dev/null && break
+            kill -0 "$emulator" 2>/dev/null || break
+            sleep 1
+          done
+          if ! curl -sS http://127.0.0.1:8085 > /dev/null; then
+            cat "$RUNNER_TEMP/firestore.log"
+            exit 1
+          fi
           node --test integration/firestore.mjs

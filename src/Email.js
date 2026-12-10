@@ -72,7 +72,9 @@ function emailAction_(ctx, method, a, actor, people, policy) {
   } else {
     if (!['welcome', 'monthly', 'annual'].includes(a.kind) || !['all', 'selected'].includes(a.audience))
       problem_('invalid', 'Choose an email and its recipients.');
-    const eligible = people.filter((p) => p.active && p.hasTimesheet !== false);
+    const eligible = people.filter(
+      (p) => p.active && p.hasTimesheet !== false && (a.kind !== 'monthly' || leaveEligible_(p))
+    );
     const ids =
       a.audience === 'all'
         ? eligible.map((p) => p.id)
@@ -174,7 +176,11 @@ function calendarEmails_(ctx, settings, people) {
     const policy = ctx.db.get('config/policy').value,
       writes = [];
     for (const person of people.filter(
-      (p) => p.active && p.hasTimesheet !== false && p.joined <= date
+      (p) =>
+        p.active &&
+        p.hasTimesheet !== false &&
+        p.joined <= date &&
+        (kind !== 'monthly' || leaveEligible_(p))
     )) {
       const path = 'mail/' + kind + '~' + period + '~' + person.id;
       if (!ctx.db.get(path))
@@ -216,12 +222,17 @@ function templateMessage_(ctx, m, p, settings) {
         );
       })
       .join('\n');
-  const body =
+  let body =
     m.kind === 'welcome'
       ? settings.welcomeBody
       : m.kind === 'monthly'
         ? settings.summaryBody
         : 'Hello {name},\n\nYour timesheet for FY {financialYear} is open. Use it to record your hours, activities and leave.\n\n{timesheet}\n\nRubaroo People Team';
+  if (
+    !leaveEligible_(p) &&
+    (m.kind === 'annual' || (m.kind === 'welcome' && body === EMAIL_DEFAULTS_.welcomeBody))
+  )
+    body = body.replace('hours, activities and leave', 'hours and activities');
   const subject =
     m.kind === 'welcome'
       ? 'Your Rubaroo timesheet is ready'

@@ -54,6 +54,23 @@ function peoplePublic_(p, domain) {
 function hr_(actor) {
   return actor.role === 'hr' || actor.role === 'owner';
 }
+function ownTimesheetOnly_(actor) {
+  return !hr_(actor) && actor.role !== 'staff';
+}
+function dashboardAccess_(actor) {
+  return !ownTimesheetOnly_(actor) || (actor.role === 'intern' && actor.hasTimesheet !== false);
+}
+function canOpenTimesheet_(actor, person) {
+  return (
+    person.hasTimesheet !== false &&
+    (person.active || hr_(actor)) &&
+    (person.id === actor.id || !ownTimesheetOnly_(actor))
+  );
+}
+function requireLeave_(person) {
+  if (!leaveEligible_(person)) problem_('forbidden', 'This role is not eligible for leave or comp-off.');
+  return person;
+}
 function reqHR_(actor) {
   if (!hr_(actor)) problem_('forbidden', 'HR access is required.');
 }
@@ -177,8 +194,7 @@ function appService_(ctx) {
   }
   function listPerson_(people, id, actor) {
     const p = people.find((x) => x.id === key_(id));
-    if (!p || p.hasTimesheet === false || (!p.active && !hr_(actor)))
-      problem_('forbidden', 'This timesheet is unavailable.');
+    if (!p || !canOpenTimesheet_(actor, p)) problem_('forbidden', 'This timesheet is unavailable.');
     return p;
   }
   function settings_() {
@@ -205,21 +221,22 @@ function appService_(ctx) {
       null
     );
   }
-  function dayResult_(d) {
+  function dayResult_(d, withLeave) {
     if (!d) return null;
     const v = d.value;
     return {
       date: v.date,
-      fields: v.fields,
+      fields: withLeave ? v.fields : { ...v.fields, leave: '' },
       minutes: minutes_(v.fields),
-      earn: v.earn || 0,
+      earn: withLeave ? v.earn || 0 : 0,
       updated: v.updated,
       version: v.version,
-      assignedCarryDate: !!v.sources?.some((source) => source.assignedCarryDate === v.date),
-      calendarEvent: v.calendarEvent
-        ? { link: v.calendarEvent.link, leave: v.calendarEvent.leave }
-        : null,
-      reconstructed: !!v.sources && !v.allocationVerified
+      assignedCarryDate: withLeave && !!v.sources?.some((source) => source.assignedCarryDate === v.date),
+      calendarEvent:
+        withLeave && v.calendarEvent
+          ? { link: v.calendarEvent.link, leave: v.calendarEvent.leave }
+          : null,
+      reconstructed: withLeave && !!v.sources && !v.allocationVerified
     };
   }
   function monthTraces_(book, month) {
@@ -241,7 +258,8 @@ function appService_(ctx) {
     const dataset =
       loaded || db.calendarMonth(person.id, a.month, fiscal_(first), false, a.window === true);
     const { entries, years } = dataset,
-      book = dataset.records['books/' + person.id + '~' + fiscal_(first)];
+      withLeave = leaveEligible_(person),
+      book = withLeave && dataset.records['books/' + person.id + '~' + fiscal_(first)];
     const traces = monthTraces_(book?.value, a.month),
       overrides = {};
     if (book) {
@@ -262,18 +280,24 @@ function appService_(ctx) {
         if (when.startsWith(a.month)) labels[when] = [labels[when], title].filter(Boolean).join(' · ');
       }
     return {
-      entries: entries.filter((row) => row.value.date.startsWith(a.month)).map(dayResult_),
+      entries: entries
+        .filter((row) => row.value.date.startsWith(a.month))
+        .map((row) => dayResult_(row, withLeave)),
       years: years_(person, settings, years),
       traces,
       overrides,
       labels,
       editable: actor.id === person.id || hr_(actor),
-      types: policyFor_(settings, first).types,
-      versions: settings.versions.map((v) => ({
-        from: v.from,
-        types: v.types,
-        casualFrom: probationEnd_(person, v)
-      })),
+      leaveEligible: withLeave,
+      intern: person.role === 'intern',
+      types: withLeave ? policyFor_(settings, first).types : {},
+      versions: withLeave
+        ? settings.versions.map((v) => ({
+            from: v.from,
+            types: v.types,
+            casualFrom: probationEnd_(person, v)
+          }))
+        : [],
       fiscalYear: fiscal_(first),
       ...(a.window === true
         ? {
@@ -297,6 +321,8 @@ function appService_(ctx) {
       reqReason_(a.reason);
     }
     const fields = Object.keys(a.patch || {}).sort();
+    const withLeave = leaveEligible_(person);
+    if (fields.includes('leave')) requireLeave_(person);
     if (!fields.length || fields.some((k) => !ENTRY_FIELDS.includes(k)))
       problem_('invalid', 'Select an editable timesheet field.');
     const signature = ctx.hash(
@@ -306,8 +332,8 @@ function appService_(ctx) {
       prior = receipt_(actor, request, person.id, signature);
     const rd = db.get(path);
     if (prior) {
-      const result = { entry: dayResult_(rd) };
-      if (fields.some((k) => ['checkIn', 'checkOut', 'leave'].includes(k)))
+      const result = { entry: dayResult_(rd, withLeave) };
+      if (withLeave && fields.some((k) => ['checkIn', 'checkOut', 'leave'].includes(k)))
         result.traces = monthTraces_(
           db.get('books/' + person.id + '~' + fiscal_(date))?.value,
           date.slice(0, 7)
@@ -323,7 +349,7 @@ function appService_(ctx) {
         return {
           conflict: true,
           fields: fields.filter((f) => before[f] !== a.base[f] && before[f] !== a.patch[f]),
-          entry: dayResult_(rd)
+          entry: dayResult_(rd, withLeave)
         };
       next[k] = a.patch[k];
     }
@@ -333,11 +359,13 @@ function appService_(ctx) {
     if (
       values.leave !== before.leave &&
       values.leave.startsWith('casual:') &&
-      date < probationEnd_(person, policy)
+      !casualEligible_(person, policy, date)
     )
       problem_(
         'invalid',
-        'Casual Leave is available from ' + indiaDate_(probationEnd_(person, policy)) + '.'
+        person.role === 'intern'
+          ? 'Casual Leave is unavailable during an internship.'
+          : 'Casual Leave is available from ' + indiaDate_(probationEnd_(person, policy)) + '.'
       );
     if (
       values.leave !== before.leave &&
@@ -345,30 +373,18 @@ function appService_(ctx) {
       !Object.hasOwn(policy.types, values.leave.split(':')[0])
     )
       problem_('invalid', 'This leave type is unavailable on that date.');
-    const archived = getBooks_(db, person.id),
-      books = archived.books,
-      fy = fiscal_(date),
-      previous = projectLedger_(books, '2200-12-31');
-    const bk = books[fy] || (books[fy] = blanksBook_(person.id, fy)),
-      old = bk.events[date];
     const timeChanged = before.checkIn !== values.checkIn || before.checkOut !== values.checkOut;
-    const financialChange = timeChanged || before.leave !== values.leave;
+    const financialChange = withLeave && (timeChanged || before.leave !== values.leave);
     const pinned = rd?.value.earningPolicy;
     const holiday = pinned ? rd.value.holiday : !!settings.holidays[date];
-    let ev = old;
-    if (financialChange || !rd) {
-      ev = dayEvent_(values, date, pinned || policy, holiday, old);
-      if (ev.earn || ev.leave || ev.verifiedEarn !== undefined) bk.events[date] = ev;
-      else delete bk.events[date];
-    }
     const entry = Object.assign({}, rd && rd.value, {
       employee: person.id,
       date,
       fields: values,
-      earn: ev ? ev.earn : 0,
+      earn: rd?.value.earn || 0,
       updated: ctx.now(),
       version: (rd ? rd.value.version : 0) + 1,
-      earningPolicy: pinned || (minutes_(values) !== null ? policy : null),
+      earningPolicy: pinned || (withLeave && minutes_(values) !== null ? policy : null),
       holiday
     });
     if (rd?.value.sources && before.leave !== values.leave) entry.allocationVerified = false;
@@ -378,21 +394,42 @@ function appService_(ctx) {
       reason: a.reason || '',
       changes: fields.map((k) => ({ field: k, before: before[k], after: values[k] }))
     });
-    const writes = [put_(path, entry, rd), audit];
-    if (financialChange || !archived.original[fy])
-      writes.push(...bookWrites_(ctx, person, settings, archived, previous, request, date, true));
-    if (financialChange) audit.value.ledgerChanges = traceChanges_(previous, books);
+    const writes = [audit];
+    let traces;
+    // Time-only roles retain earlier records without creating or changing a leave book.
+    if (withLeave) {
+      const archived = getBooks_(db, person.id),
+        books = archived.books,
+        fy = fiscal_(date),
+        previous = projectLedger_(books, '2200-12-31');
+      const bk = books[fy] || (books[fy] = blanksBook_(person.id, fy));
+      if (financialChange || !rd) {
+        const ev = dayEvent_(values, date, pinned || policy, holiday, bk.events[date]);
+        if (ev.earn || ev.leave || ev.verifiedEarn !== undefined) bk.events[date] = ev;
+        else delete bk.events[date];
+      }
+      entry.earn = bk.events[date]?.earn || 0;
+      if (financialChange || !archived.original[fy])
+        writes.push(...bookWrites_(ctx, person, settings, archived, previous, request, date, true));
+      if (financialChange) {
+        audit.value.ledgerChanges = traceChanges_(previous, books);
+        traces = monthTraces_(bk, date.slice(0, 7));
+      }
+    }
+    writes.unshift(put_(path, entry, rd));
     db.commit(writes);
-    const result = { entry: dayResult_({ value: entry }) };
-    if (financialChange) result.traces = monthTraces_(bk, date.slice(0, 7));
+    const result = { entry: dayResult_({ value: entry }, withLeave) };
+    if (traces) result.traces = traces;
     return result;
   }
   function finance_(a, actor, people) {
     reqHR_(actor);
-    const person = listPerson_(people, a.employee, actor),
+    const person = requireLeave_(listPerson_(people, a.employee, actor)),
       date = isoDate_(a.date),
       request = key_(a.request);
     reqReason_(a.reason);
+    if (person.role === 'intern' && a.kind === 'adjustment' && a.bank === 'casual')
+      problem_('invalid', 'Casual Leave is unavailable during an internship.');
     const signature = ctx.hash(JSON.stringify([a.kind, date, a.bank, a.units, a.plan, a.reason]));
     if (receipt_(actor, request, person.id, signature)) return { ok: true };
     const archive = getBooks_(db, person.id),
@@ -500,7 +537,7 @@ function appService_(ctx) {
     if (old && old.revision !== a.base)
       problem_('conflict', 'HR updated this person. Refresh the roster.');
     const email = email_(input.email),
-      role = input.role || 'staff',
+      role = input.role ?? old?.role ?? 'staff',
       name = cleanText_(input.name || '', 100, 'Name').trim();
     if (
       !name ||
@@ -510,8 +547,8 @@ function appService_(ctx) {
     )
       problem_('invalid', 'Enter a name and a unique Rubaroo Workspace email.');
     if (
-      !['owner', 'hr', 'staff'].includes(role) ||
-      (actor.role !== 'owner' && (old ? role !== old.role : role !== 'staff'))
+      !['owner', 'hr', 'staff', 'intern', 'volunteer', 'consultant'].includes(role) ||
+      (actor.role !== 'owner' && role !== old?.role && (hr_({ role }) || (old && hr_(old))))
     )
       problem_('forbidden', 'Only a system owner can assign administrative roles.');
     if (old?.role === 'owner' && actor.role !== 'owner')
@@ -548,13 +585,17 @@ function appService_(ctx) {
     };
     const rule = policyFor_(settings_().value, today);
     if (old?.probationEnd) person.probationEnd = old.probationEnd;
-    if (input.employmentType === 'probation') {
+    if (!ownTimesheetOnly_(person) && input.employmentType === 'probation') {
       person.probationEnd = input.probationEnd
         ? isoDate_(input.probationEnd)
         : probationEnd_(person, rule);
       if (person.probationEnd <= today || person.probationEnd < person.joined)
         problem_('invalid', 'Choose the first day after probation, later than today.');
-    } else if (input.employmentType === 'active' && today < probationEnd_(person, rule)) {
+    } else if (
+      !ownTimesheetOnly_(person) &&
+      input.employmentType === 'active' &&
+      today < probationEnd_(person, rule)
+    ) {
       person.probationEnd = today < person.joined ? person.joined : today;
     }
     if (person.ended && person.ended < person.joined)
@@ -707,13 +748,13 @@ function appService_(ctx) {
     const identity = email_(ctx.email);
     if (!fieldEmail_(identity) || identity.split('@')[1] !== ctx.domain)
       problem_('forbidden', 'Sign in with an active Rubaroo Workspace account.');
-    const hinted =
+    // Only prefetch the signed-in user's own calendar. Authorise arbitrary IDs first.
+    const opening =
       method === 'bootstrap' &&
       a.calendar &&
-      !['dashboard', 'team', 'admin', 'instructions'].includes(a.view)
-        ? a.employee || ctx.calendarHint?.get()
-        : '';
-    const firstEmployee = method === 'month' ? key_(a.employee) : hinted && key_(hinted);
+      !['dashboard', 'team', 'admin', 'instructions'].includes(a.view);
+    const hint = (opening || method === 'month') && ctx.calendarHint?.get();
+    const firstEmployee = hint && (!a.employee || a.employee === hint) ? key_(hint) : '';
     const firstMonth = method === 'month' ? a.month : (a.date || today).slice(0, 7);
     const loaded = firstEmployee
       ? db.calendarMonth(
@@ -737,31 +778,31 @@ function appService_(ctx) {
     if (method === 'bootstrap') {
       ctx.calendarHint?.set(actor.hasTimesheet === false ? '' : actor.id);
       s = ensureFinancialYear_(ctx, org);
-      const target =
-        people.find(
-          (p) => p.id === a.employee && p.hasTimesheet !== false && (p.active || hr_(actor))
-        ) || actor;
-      const withCalendar =
-        a.calendar &&
-        !['dashboard', 'instructions', 'team', 'admin'].includes(a.view) &&
-        target.hasTimesheet !== false;
+      const target = people.find((p) => p.id === a.employee && canOpenTimesheet_(actor, p)) || actor;
+      const withCalendar = opening && target.hasTimesheet !== false;
       const month = (withCalendar && a.date ? isoDate_(a.date) : today).slice(0, 7);
       return {
-        actor: { ...peoplePublic_(actor), role: actor.role, email: actor.email },
+        actor: {
+          ...peoplePublic_(actor),
+          role: actor.role,
+          email: actor.email,
+          ownOnly: ownTimesheetOnly_(actor),
+          dashboard: dashboardAccess_(actor)
+        },
         today,
         serverNow: ctx.now(),
         years: [
           ...new Set([
             fiscal_(today),
             ...Object.keys(s.financialYears || {}).map(Number),
-            ...people.filter((p) => p.active || hr_(actor)).flatMap((p) => p.years || [])
+            ...people.filter((p) => canOpenTimesheet_(actor, p)).flatMap((p) => p.years || [])
           ])
         ],
         generation: ctx.generation || '',
         appUrl: ctx.url,
         people: people
           .filter((p) => p.hasTimesheet !== false && (p.active || hr_(actor)))
-          .map((p) => peoplePublic_(p, ctx.domain)),
+          .map((p) => ({ ...peoplePublic_(p, ctx.domain), canOpen: canOpenTimesheet_(actor, p) })),
         instructions: s.instructions,
         rules: policyFor_(s, today),
         yearReminder: hr_(actor) ? yearReminder_(s, today) : null,
@@ -789,7 +830,7 @@ function appService_(ctx) {
       return hrCalendarEvent_(
         ctx,
         actor,
-        listPerson_(people, a.employee, actor),
+        requireLeave_(listPerson_(people, a.employee, actor)),
         a.date,
         s,
         a.remove === true
@@ -810,12 +851,13 @@ function appService_(ctx) {
       const year = integer_(a.year, 1900, 2199, 'financial year');
       const start = year + '-04-01',
         end = year + 1 + '-03-31';
-      const book = db.get('books/' + p.id + '~' + year)?.value;
+      const withLeave = leaveEligible_(p);
+      const book = withLeave ? db.get('books/' + p.id + '~' + year)?.value : null;
       const days = db.range('entries', p.id + '~' + start, p.id + '~' + end, ['date', 'fields', 'earn']);
       const rows = Object.fromEntries(
         days.map(({ value: d }) => {
           const f = d.fields,
-            [type, amount] = (f.leave || '').split(':');
+            [type, amount] = (withLeave ? f.leave || '' : '').split(':');
           const leave = type
             ? (policyFor_(s, d.date).types[type] || type) + (amount === '1' ? ' (half day)' : '')
             : '';
@@ -828,7 +870,7 @@ function appService_(ctx) {
               activities: f.activities,
               reflection: f.reflection,
               leave,
-              earned: (event?.earn ?? d.earn ?? 0) / 2,
+              earned: withLeave ? (event?.earn ?? d.earn ?? 0) / 2 : 0,
               used: type === 'comp' ? Number(amount) / 2 : 0
             }
           ];
@@ -836,6 +878,7 @@ function appService_(ctx) {
       );
       const report = {
         name: p.name,
+        leaveEligible: withLeave,
         year,
         rows,
         holidays: Object.fromEntries(
@@ -861,8 +904,9 @@ function appService_(ctx) {
     }
     if (method === 'saveDay') return saveDay_(a, actor, people);
     if (method === 'dashboard') {
+      if (!dashboardAccess_(actor)) problem_('forbidden', 'This dashboard is unavailable.');
       const asOf = isoDate_(a.date || today);
-      const staff = people.filter((p) => p.active && p.hasTimesheet !== false);
+      const staff = people.filter((p) => p.active && leaveEligible_(p) && canOpenTimesheet_(actor, p));
       const books = new Map(staff.map((p) => [p.id, {}]));
       for (const { value } of db.balanceBooks(staff.map((p) => p.id))) {
         books.get(value.employee)[value.fy] = value;
@@ -893,7 +937,7 @@ function appService_(ctx) {
       return restoreInfo_(db.get('system/restore'), ctx);
     }
     if (method === 'ledger') {
-      const p = listPerson_(people, a.employee, actor);
+      const p = requireLeave_(listPerson_(people, a.employee, actor));
       const asOf = isoDate_(a.date || today);
       return projectLedger_(getBooks_(db, p.id).books, asOf);
     }
@@ -902,6 +946,7 @@ function appService_(ctx) {
       return {
         people: people.map((p) => ({
           ...p,
+          leaveEligible: leaveEligible_(p),
           employmentType: employmentType_(p, policyFor_(s, today), today),
           casualFrom: probationEnd_(p, policyFor_(s, today))
         })),

@@ -8,6 +8,7 @@ function exportPdf_(report) {
   const start = report.year + '-04-01',
     end = report.year + 1 + '-03-31';
   const months = [];
+  const withLeave = report.leaveEligible !== false;
   for (let first = start; first <= end; first = addMonths_(first, 1)) {
     let rows = '';
     for (let day = first; day < addMonths_(first, 1); day = addDays_(day, 1)) {
@@ -26,11 +27,8 @@ function exportPdf_(report) {
         '</td><td>' +
         (mins === null ? '' : Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0')) +
         '</td><td>' +
-        esc([report.holidays[day], d.leave].filter(Boolean).join('\n')) +
-        '</td><td>' +
-        esc(d.earned || '') +
-        '</td><td>' +
-        esc(d.used || '') +
+        esc([report.holidays[day], withLeave && d.leave].filter(Boolean).join('\n')) +
+        (withLeave ? '</td><td>' + esc(d.earned || '') + '</td><td>' + esc(d.used || '') : '') +
         '</td><td>' +
         esc(note) +
         '</td></tr>';
@@ -38,7 +36,11 @@ function exportPdf_(report) {
     months.push(
       '<section><h2>' +
         esc(indiaDate_(first, { month: 'long', year: 'numeric' })) +
-        '</h2><table><thead><tr><th>Date</th><th>Check-in</th><th>Check-out</th><th>Hours</th><th>Holiday / leave</th><th>Comp-off earned</th><th>Comp-off used</th><th>Activities and reflections</th></tr></thead><tbody>' +
+        '</h2><table><thead><tr><th>Date</th><th>Check-in</th><th>Check-out</th><th>Hours</th>' +
+        (withLeave
+          ? '<th>Holiday / leave</th><th>Comp-off earned</th><th>Comp-off used</th>'
+          : '<th>Holiday</th>') +
+        '<th>Activities and reflections</th></tr></thead><tbody>' +
         rows +
         '</tbody></table></section>'
     );

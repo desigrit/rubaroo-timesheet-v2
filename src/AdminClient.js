@@ -53,10 +53,11 @@ function renderPersonForm(id) {
       .join('') +
     '</select></label>';
   const role =
-    '<label class="field">Access role<select name="role" ' +
-    (S.actor.role !== 'owner' ? 'disabled' : '') +
+    '<label class="field">Access role<select name="role" aria-describedby="role-description" ' +
+    (S.actor.role !== 'owner' && ['hr', 'owner'].includes(p.role) ? 'disabled' : '') +
     '>' +
-    ['staff', 'hr', 'owner']
+    ['staff', 'intern', 'volunteer', 'consultant', 'hr', 'owner']
+      .filter((r) => S.actor.role === 'owner' || r === p.role || !['hr', 'owner'].includes(r))
       .map(
         (r) =>
           '<option value="' +
@@ -64,7 +65,14 @@ function renderPersonForm(id) {
           '"' +
           selected(r, p.role) +
           '>' +
-          { staff: 'Staff', hr: 'HR', owner: 'Owner' }[r] +
+          {
+            staff: 'Staff',
+            intern: 'Intern',
+            volunteer: 'Volunteer',
+            consultant: 'Consultant',
+            hr: 'HR',
+            owner: 'Owner'
+          }[r] +
           '</option>'
       )
       .join('') +
@@ -96,7 +104,7 @@ function renderPersonForm(id) {
       role +
         '<label class="staff-inclusion"><input type="checkbox" name="hasTimesheet" ' +
         (p.hasTimesheet !== false ? 'checked' : '') +
-        '><span>Include in employee timesheets and leave balances</span></label>'
+        '><span>Include in employee timesheets</span></label><p class="sub" id="role-description" aria-live="polite" hidden></p>'
     ]
   ];
   const form = $('#person-form');
@@ -116,7 +124,20 @@ function renderPersonForm(id) {
   personDates();
 }
 function personDates() {
-  const type = $('#person-form [name=employmentType]').value;
+  const role = $('#person-form [name=role]').value;
+  const limited = ['intern', 'volunteer', 'consultant'].includes(role);
+  const membership = $('#person-form [name=employmentType]');
+  const probation = membership.querySelector('[value=probation]');
+  probation.disabled = probation.hidden = limited;
+  if (limited && membership.value === 'probation') membership.value = 'active';
+  const type = membership.value;
+  const description = $('#role-description');
+  description.hidden = !limited;
+  description.textContent = !limited
+    ? ''
+    : role === 'intern'
+      ? 'Own timesheet and personal Dashboard only. Probation leave rules and comp-off apply throughout the internship.'
+      : 'Own timesheet only. Volunteers and consultants record hours and activities without leave or comp-off.';
   for (const [name, visible] of [
     ['probationEnd', type === 'probation'],
     ['ended', type === 'inactive']
@@ -293,7 +314,7 @@ function renderAdmin() {
       '<output id="policy-preview" class="wide"></output></div>',
     finance:
       '<div id="finance-form" class="adminform"><label class="field">Employee<select name="employee">' +
-      optionsPeople(a.people.filter((p) => p.hasTimesheet !== false)) +
+      optionsPeople(a.people.filter((p) => p.hasTimesheet !== false && p.leaveEligible)) +
       '</select></label>' +
       af('Date', 'date', S.today, 'date') +
       '<label class="field">Correction<select name="kind"><option value="adjustment">Adjust a balance</option><option value="earning">Correct comp-off earned on this date</option><option value="usePlan">Correct credits used</option><option value="settlePlan">Correct shortfall settlement</option></select></label><label class="field">Balance<select name="bank"><option value="comp">Comp-off</option><option value="care">Care Leave</option><option value="casual">Casual Leave</option></select></label>' +
@@ -355,6 +376,11 @@ function financeFields() {
   const form = $('#finance-form'),
     kind = form.querySelector('[name=kind]').value,
     amount = kind === 'adjustment' || kind === 'earning';
+  const employee = S.admin.people.find((p) => p.id === form.querySelector('[name=employee]').value);
+  const bank = form.querySelector('[name=bank]');
+  const casual = bank.querySelector('[value=casual]');
+  casual.disabled = employee?.role === 'intern';
+  if (casual.disabled && bank.value === 'casual') bank.value = 'care';
   for (const [name, show] of [
     ['bank', kind === 'adjustment'],
     ['days', amount],
@@ -374,8 +400,8 @@ function financeFields() {
   }
 }
 document.addEventListener('change', (e) => {
-  if (e.target.matches('#person-form [name=employmentType]')) personDates();
-  if (e.target.matches('#finance-form [name=kind]')) financeFields();
+  if (e.target.matches('#person-form [name=employmentType], #person-form [name=role]')) personDates();
+  if (e.target.matches('#finance-form [name=kind], #finance-form [name=employee]')) financeFields();
 });
 function formValues(id) {
   const out = {};
@@ -476,6 +502,7 @@ async function adminClick(el, action = el.dataset.admin) {
         person: { ...f, id }
       });
       S.hrPerson = saved.id;
+      invalidateMonths(saved.id);
       S.people = (await api('bootstrap')).people;
     } else if (action === 'policy') {
       const f = formValues('#policy-form'),

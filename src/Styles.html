@@ -683,6 +683,20 @@
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 20px 28px;
   }
+  .formgrid.time-only .times {
+    grid-column: 1 / -1;
+  }
+  .directory .directory-name:disabled {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    opacity: 1;
+    cursor: default;
+  }
   .times {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3035,6 +3049,9 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
+  .home-stats dl:has(> div:nth-child(2):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .home-stats dl div {
     padding-top: 9px;
     border-top: 1px solid var(--edge);
@@ -3611,6 +3628,11 @@
   .staff-inclusion input {
     flex: none;
     margin: 0;
+  }
+  #role-description {
+    grid-column: 1 / -1;
+    margin: 0;
+    max-width: 70ch;
   }
   .staff-form-actions {
     padding-top: 16px;

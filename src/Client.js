@@ -30,7 +30,6 @@
   const empty = { checkIn: '', checkOut: '', activities: '', leave: '', reflection: '' };
   const S = {
     page: 'sheet',
-    balanceBank: 'casual',
     actor: null,
     people: [],
     employee: '',
@@ -180,6 +179,8 @@
   const hr = () => S.actor && ['hr', 'owner'].includes(S.actor.role),
     other = () => S.employee !== S.actor.id;
   const editable = () => S.monthData?.editable && (!other() || S.reason.trim());
+  const hasLeave = () => S.monthData?.leaveEligible !== false;
+  const canOpen = (id) => S.people.some((p) => p.id === id && p.canOpen);
   function fields(d) {
     return queue.overlay(S.employee, d, S.entries.get(ident(S.employee, d))?.fields || empty);
   }
@@ -223,7 +224,9 @@
           '<option value="' +
           esc(key + ':' + n) +
           '"' +
-          (key === 'casual' && rule?.casualFrom > d && val !== key + ':' + n ? ' disabled' : '') +
+          (key === 'casual' && (S.monthData.intern || rule?.casualFrom > d) && val !== key + ':' + n
+            ? ' disabled'
+            : '') +
           selected(val, key + ':' + n) +
           '>' +
           esc(name + (n === 1 ? ' · half day' : '')) +
@@ -237,7 +240,7 @@
     return ['comp', 'care', 'casual'].includes(bank) ? bank : bank ? 'custom' : 'none';
   }
   function leaveChip(d, v, compact = false) {
-    if (!v) return '';
+    if (!hasLeave() || !v) return '';
     const name = typesOn(d)[v.split(':')[0]] || v,
       half = v.endsWith(':1'),
       full = name + (half ? ' · half day' : '');
@@ -348,36 +351,31 @@
       '">' +
       (duration(v) || '–') +
       '</output></div>';
+    const leave = hasLeave()
+      ? '<div>' +
+        labelControl('Leave', control(d, 'leave', v.leave)) +
+        leaveCalendarSlot(d, v.leave) +
+        '</div>'
+      : '';
+    const credits = hasLeave()
+      ? `<div class="banknums"><span><small>Comp-off earned</small><b data-earned="${d}">${num(t.earned ?? (v.checkOut ? 0 : undefined))}</b></span><span><small>Comp-off used</small><b data-used="${d}">${reserved}</b></span></div>`
+      : '';
     return (
-      '<div class="formgrid"><div class="times">' +
+      `<div class="formgrid${hasLeave() ? '' : ' time-only'}"><div class="times">` +
       labelControl('Check-in', control(d, 'checkIn', v.checkIn, true)) +
       labelControl('Check-out', control(d, 'checkOut', v.checkOut, true)) +
       calc +
       '</div>' +
-      '<div>' +
-      labelControl('Leave', control(d, 'leave', v.leave)) +
-      leaveCalendarSlot(d, v.leave) +
-      '</div>' +
+      leave +
       '<div>' +
       labelControl('Activity description', control(d, 'activities', v.activities, true)) +
       meetingSlot(d) +
       '</div>' +
-      '<div><div class="banknums"><span><small>Comp-off earned</small><b data-earned="' +
-      d +
-      '">' +
-      num(t.earned ?? (v.checkOut ? 0 : undefined)) +
-      '</b></span><span><small>Comp-off used</small><b data-used="' +
-      d +
-      '">' +
-      reserved +
-      '</b></span></div>' +
+      '<div>' +
+      credits +
       labelControl('Reflections', control(d, 'reflection', v.reflection, true)) +
       '</div></div>' +
-      '<div data-trace="' +
-      d +
-      '">' +
-      traceNotes(d) +
-      '</div>' +
+      (hasLeave() ? `<div data-trace="${d}">${traceNotes(d)}</div>` : '') +
       (S.monthData.labels[d] ? '<p class="daylabel">' + esc(S.monthData.labels[d]) + '</p>' : '')
     );
   }
@@ -444,6 +442,7 @@
     );
   }
   function creditChip(d) {
+    if (!hasLeave()) return '';
     const units = S.monthData.traces[d]?.earned ?? S.entries.get(ident(S.employee, d))?.earn ?? 0;
     if (!units) return '';
     const text = units === 1 ? 'Half a day of comp-off earned' : units / 2 + ' day of comp-off earned';
@@ -510,6 +509,8 @@
         : '';
     let desktop = '';
     if (!narrowCalendar.matches && S.view === 'grid') {
+      const withLeave = hasLeave();
+      const widths = withLeave ? [11, 9, 9, 7.5, 23, 11, 6.25, 6.25, 17] : [14, 11, 11, 9, 32, 23];
       const rows = days
         .map((d) => {
           const v = fields(d),
@@ -541,16 +542,18 @@
             (duration(v) || '–') +
             '</td><td class="act">' +
             control(d, 'activities', v.activities) +
-            '</td><td>' +
-            control(d, 'leave', v.leave) +
-            '</td><td class="n" data-earned="' +
-            d +
-            '">' +
-            num(t.earned ?? (v.checkOut ? 0 : undefined)) +
-            '</td><td class="n" data-used="' +
-            d +
-            '">' +
-            (v.leave.startsWith('comp:') ? Number(v.leave.slice(-1)) / 2 : v.checkOut ? '0' : '–') +
+            (withLeave
+              ? '</td><td>' +
+                control(d, 'leave', v.leave) +
+                '</td><td class="n" data-earned="' +
+                d +
+                '">' +
+                num(t.earned ?? (v.checkOut ? 0 : undefined)) +
+                '</td><td class="n" data-used="' +
+                d +
+                '">' +
+                (v.leave.startsWith('comp:') ? Number(v.leave.slice(-1)) / 2 : v.checkOut ? '0' : '–')
+              : '') +
             '</td><td>' +
             control(d, 'reflection', v.reflection) +
             '</td></tr>'
@@ -559,7 +562,7 @@
         .join('');
       desktop =
         '<div class="surface desktop-grid"><div class="scroll" role="region" aria-label="Monthly timesheet" tabindex="0"><table class="sheet"><colgroup>' +
-        [11, 9, 9, 7.5, 23, 11, 6.25, 6.25, 17].map((w) => '<col style="width:' + w + '%">').join('') +
+        widths.map((w) => '<col style="width:' + w + '%">').join('') +
         '</colgroup><thead><tr>' +
         [
           'Date / day',
@@ -567,9 +570,7 @@
           'Check-out',
           'Total hours',
           'Activity description',
-          'Leave',
-          'Comp-off earned',
-          'Comp-off used',
+          ...(withLeave ? ['Leave', 'Comp-off earned', 'Comp-off used'] : []),
           'Reflections'
         ]
           .map(
@@ -985,6 +986,7 @@
     );
   }
   async function show(page, scroll = true) {
+    if (page === 'dashboard' && !S.actor.dashboard) page = S.actor.hasTimesheet ? 'home' : 'team';
     S.page = page;
     if (page === 'home') {
       if (S.employee !== S.actor.id || S.month !== S.today.slice(0, 7)) S.monthData = null;
@@ -1010,7 +1012,7 @@
       const asOf = S.balanceDate || S.today;
       const restoreDate = document.activeElement?.id === 'balance-date';
       $('#main').innerHTML =
-        '<div class="leave-dashboard"><h1>Dashboard</h1><p role="status">Loading team balances…</p></div>';
+        '<div class="leave-dashboard"><h1>Dashboard</h1><p role="status">Loading balances…</p></div>';
       let data;
       try {
         data = await api('dashboard', { date: asOf });
@@ -1053,6 +1055,7 @@
     announce(e.message || String(e));
   }
   function openPerson(id) {
+    if (!canOpen(id)) return;
     try {
       sessionStorage.setItem('rub-last-person.' + S.actor.id, id);
     } catch {}
@@ -1338,6 +1341,7 @@
     });
     Object.assign(S, {
       actor: b.actor,
+      balanceBank: b.actor.role === 'intern' ? 'care' : 'casual',
       orgYears: b.years || [],
       generation: b.generation || '',
       appUrl: b.appUrl,
@@ -1373,6 +1377,7 @@
     $('#account-menu').hidden = false;
     $('#tabs').hidden = false;
     $('nav button[data-page=admin]').hidden = !hr();
+    $('nav button[data-page=dashboard]').hidden = !b.actor.dashboard;
     $('nav button[data-page=home]').hidden = !b.actor.hasTimesheet;
     $('nav button[data-page=sheet]').hidden = !b.actor.hasTimesheet;
     let storage,
@@ -1473,7 +1478,8 @@
         if (/^\d{4}-\d\d-\d\d$/.test(d || '')) S.balanceDate = d;
         return show('dashboard');
       }
-      if (id && b.people.some((p) => p.id === id)) S.employee = id;
+      if (id && canOpen(id)) S.employee = id;
+      else if (id && b.actor.ownOnly) return show(b.actor.hasTimesheet ? 'home' : 'team');
       else if (!b.actor.hasTimesheet) return show('dashboard');
       if (d && /^\d{4}-\d\d-\d\d$/.test(d)) {
         S.date = d;

@@ -22,9 +22,10 @@ function expiredCreditList(credits) {
 }
 function dashboardView(data, asOf) {
   const year = fiscal(asOf);
+  const personal = S.actor.ownOnly;
   const banks = Object.entries(dashboardBanks);
   const people = [...data].sort((a, b) => a.person.name.localeCompare(b.person.name, 'en-IN'));
-  const heading = `<div class="dashboard-heading"><div><h1>Dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
+  const heading = `<div class="dashboard-heading"><div><h1>Dashboard</h1><p>Financial year ${year}–${String(year + 1).slice(-2)}${personal ? '' : `<span aria-hidden="true"> · </span>${people.length} ${people.length === 1 ? 'team member' : 'team members'}`}</p></div><label class="dashboard-date" for="balance-date">As of${datePicker('balance-date', asOf, 'As of')}</label></div>`;
   if (!people.length)
     return `<div class="leave-dashboard">${heading}<p class="empty-balances">There are no active staff with a timesheet.</p></div>`;
   const chart = banks
@@ -95,7 +96,9 @@ function dashboardView(data, asOf) {
       return `<tr><th scope="row" id="${rowId}" class="person-cell"><button type="button" class="person-link" data-person="${id}">${name}</button><button type="button" class="balance-details" data-balance="${id}" aria-label="Balance details for ${name}">Details</button></th>${values}</tr>`;
     })
     .join('');
-  const staffSection = `<section class="staff-balances" aria-labelledby="staff-balance-title"><div class="balance-heading"><h2 id="staff-balance-title">Staff balances</h2><span>Days per person</span></div><div class="bank-switch" role="group" aria-label="Leave type">${switches}</div><div class="balance-matrix"><table id="staff-balances" aria-labelledby="staff-balance-title"><thead><tr class="bank-groups"><th scope="col" rowspan="2" class="member-head">Team member</th>${groupHeads}</tr><tr class="metric-heads"><th class="compact-head" scope="col">Team member</th>${metricHeads}</tr></thead><tbody>${rows}</tbody></table></div><p class="balance-note">Available comp-off includes unexpired carry-forward credits. A negative balance shows a shortfall.</p></section>`;
+  const staffSection = `<section class="staff-balances" aria-labelledby="staff-balance-title"><div class="balance-heading"><h2 id="staff-balance-title">${personal ? 'My leave balances' : 'Staff balances'}</h2><span>${personal ? 'Days' : 'Days per person'}</span></div><div class="bank-switch" role="group" aria-label="Leave type">${switches}</div><div class="balance-matrix"><table id="staff-balances" aria-labelledby="staff-balance-title"><thead><tr class="bank-groups"><th scope="col" rowspan="2" class="member-head">Team member</th>${groupHeads}</tr><tr class="metric-heads"><th class="compact-head" scope="col">Team member</th>${metricHeads}</tr></thead><tbody>${rows}</tbody></table></div><p class="balance-note">Available comp-off includes unexpired carry-forward credits. A negative balance shows a shortfall.</p></section>`;
+  if (personal)
+    return `<div class="leave-dashboard" data-bank="${S.balanceBank}">${heading}${staffSection}</div>`;
   const expired = people.filter((p) => p.detail.comp.expired > 0);
   const total = expired.reduce((sum, p) => sum + p.detail.comp.expired, 0);
   const expiry = `<details class="expiry-summary"><summary>Expired comp-off <span>${daysFormat.format(total)} ${total === 1 ? 'day' : 'days'} unused</span></summary>${expired.length ? expired.map((p) => `<div class="expiry-person"><button class="person-link" data-balance="${esc(p.person.id)}">${esc(p.person.name)}</button><span>${daysFormat.format(p.detail.comp.expired)} ${p.detail.comp.expired === 1 ? 'day' : 'days'}</span></div>`).join('') : '<p>No unused credits expired in this financial year through the selected date.</p>'}</details>`;

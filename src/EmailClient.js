@@ -4,15 +4,23 @@ const mailKinds = {
   annual: 'New financial year',
   shortfall: 'Comp-off shortfall'
 };
-function emailWorkspace() {
-  const staff = S.admin.people.filter((p) => p.active && p.hasTimesheet !== false);
-  const config = S.admin.emailSettings;
-  const recipients = staff
+function emailRecipients(kind) {
+  return S.admin.people.filter(
+    (p) => p.active && p.hasTimesheet !== false && (kind !== 'monthly' || p.leaveEligible)
+  );
+}
+function recipientOptions(staff) {
+  return staff
     .map(
       (p) =>
         `<label class="recipient-option"><input type="checkbox" name="recipient" value="${esc(p.id)}"><span>${esc(p.name)}</span></label>`
     )
     .join('');
+}
+function emailWorkspace() {
+  const staff = emailRecipients('monthly');
+  const config = S.admin.emailSettings;
+  const recipients = recipientOptions(staff);
   const kindOptions = ['monthly', 'welcome', 'annual']
     .map((k) => `<option value="${k}">${mailKinds[k]}</option>`)
     .join('');
@@ -176,9 +184,7 @@ async function emailCommand(action, el) {
     const audience = $('#recipient-all').checked ? 'all' : 'selected',
       kind = $('#mail-kind').value;
     const ids = all('[name=recipient]:checked').map((el) => el.value);
-    const people = S.admin.people.filter(
-      (p) => p.active && p.hasTimesheet !== false && (audience === 'all' || ids.includes(p.id))
-    );
+    const people = emailRecipients(kind).filter((p) => audience === 'all' || ids.includes(p.id));
     if (!people.length) throw Error('Choose at least one staff member.');
     S.mailRequest = { audience, kind, ids, request: uid() };
     return modal(
@@ -199,6 +205,15 @@ async function emailCommand(action, el) {
   }
 }
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'mail-kind') {
+    closeRecipients();
+    const selected = new Set(all('#mail-recipients input:checked').map((el) => el.value));
+    const staff = emailRecipients(e.target.value);
+    $('#recipient-all').nextElementSibling.textContent = `All staff (${staff.length})`;
+    $('#mail-recipients').innerHTML = recipientOptions(staff);
+    for (const input of all('#mail-recipients input')) input.checked = selected.has(input.value);
+    refreshRecipients();
+  }
   if (e.target.id === 'recipient-all')
     for (const input of all('#mail-recipients input')) input.checked = e.target.checked;
   if (e.target.id === 'recipient-all' || e.target.name === 'recipient') refreshRecipients();

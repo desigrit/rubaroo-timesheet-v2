@@ -126,13 +126,20 @@ function dayEvent_(day, date, policy, holiday, oldEvent) {
 function probationEnd_(person, rule) {
   return person.probationEnd || (person.joined ? addMonths_(person.joined, rule.probationMonths) : '');
 }
+function leaveEligible_(person) {
+  return !['consultant', 'volunteer'].includes(person.role);
+}
+function casualEligible_(person, rule, date) {
+  return leaveEligible_(person) && person.role !== 'intern' && date >= probationEnd_(person, rule);
+}
 function employmentType_(person, rule, date) {
   if (!person.active) return 'inactive';
+  if (!leaveEligible_(person) || person.role === 'intern') return 'active';
   return date < probationEnd_(person, rule) ? 'probation' : 'active';
 }
 function entitlements_(person, policy, date) {
   const out = { casual: 0, care: 0 };
-  if (!person.joined || person.joined > date) return out;
+  if (!leaveEligible_(person) || !person.joined || person.joined > date) return out;
   const end = person.ended && person.ended < date ? person.ended : date;
   const first = fiscal_(date) + '-04-01';
   if (end < first) return out;
@@ -143,7 +150,7 @@ function entitlements_(person, policy, date) {
   ) {
     const config = policyFor_(policy, m);
     out.care += config.careAnnual / 12;
-    if (m >= probationEnd_(person, config)) out.casual += config.casualAnnual / 12;
+    if (casualEligible_(person, config, m)) out.casual += config.casualAnnual / 12;
   }
   return out;
 }

@@ -5,10 +5,10 @@ const EXPORT_DRIVE_ = 'https://www.googleapis.com/drive/v3/files';
 const EXPORT_SHEETS_ = 'https://sheets.googleapis.com/v4/spreadsheets/';
 
 function nativeSheetRequests_(report, sheetId) {
-  const { days } = timesheetRows_(report);
+  const { days, columns } = timesheetRows_(report);
   const lastDay = days.length + 1,
     rowCount = lastDay + 1,
-    columnCount = TIMESHEET_COLUMNS_.length;
+    columnCount = columns.length;
   const range = (r1, r2, c1, c2) => ({
     sheetId,
     startRowIndex: r1,
@@ -26,11 +26,9 @@ function nativeSheetRequests_(report, sheetId) {
     )
   });
   const totals = row(['Total', ...Array(columnCount - 1).fill(null)]);
-  for (const [i, letter] of [
-    [4, 'E'],
-    [7, 'H'],
-    [8, 'I']
-  ]) {
+  const sums = [[4, 'E']];
+  if (report.leaveEligible !== false) sums.push([7, 'H'], [8, 'I']);
+  for (const [i, letter] of sums) {
     totals.values[i] = {
       userEnteredValue: { formulaValue: '=SUM(' + letter + '2:' + letter + lastDay + ')' }
     };
@@ -45,6 +43,7 @@ function nativeSheetRequests_(report, sheetId) {
     }
   });
   const widths = [118, 110, 94, 94, 105, 350, 180, 135, 135, 250, 195];
+  if (report.leaveEligible === false) widths.splice(6, 3);
   return [
     {
       updateSpreadsheetProperties: {
@@ -72,7 +71,7 @@ function nativeSheetRequests_(report, sheetId) {
     {
       updateCells: {
         start: { sheetId, rowIndex: 0, columnIndex: 0 },
-        rows: [row(TIMESHEET_COLUMNS_), ...days.map(row), totals],
+        rows: [row(columns), ...days.map(row), totals],
         fields: 'userEnteredValue'
       }
     },

@@ -73,7 +73,7 @@ function homeStats() {
   return [
     ['Hours logged', Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm'],
     ['Days worked', worked],
-    ['Leave taken', leave + (leave === 1 ? ' day' : ' days')]
+    ...(hasLeave() ? [['Leave taken', leave + (leave === 1 ? ' day' : ' days')]] : [])
   ]
     .map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`)
     .join('');

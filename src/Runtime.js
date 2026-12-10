@@ -203,7 +203,9 @@ function initialiseTimesheet() {
 function buildSummaries_(ctx, date) {
   const roster = ctx.db.get('config/roster').value.people,
     policy = ctx.db.get('config/policy').value;
-  for (const p of roster.filter((p) => p.active && p.hasTimesheet !== false && p.joined <= date)) {
+  for (const p of roster.filter(
+    (p) => p.active && p.hasTimesheet !== false && p.joined <= date && leaveEligible_(p)
+  )) {
     const path = 'mail/monthly~' + date.slice(0, 7) + '~' + p.id;
     if (ctx.db.get(path)) continue;
     const b = balance_(p, policy, getBooks_(ctx.db, p.id).books, date);
@@ -280,6 +282,7 @@ function dispatchNotices_() {
       p = roster.find((x) => x.id === m.employee);
     if (
       !p ||
+      (['monthly', 'shortfall'].includes(m.kind) && !leaveEligible_(p)) ||
       (!p.active && m.kind !== 'shortfall') ||
       (m.origin !== 'manual' && settings[m.kind]?.enabled === false)
     ) {

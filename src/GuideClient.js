@@ -65,8 +65,12 @@ function renderInstructions() {
       lines: ['I only need Friday afternoon off.', 'Choose a half day on Friday.'],
       steps: [
         'Choose the leave type and a full or half day. Use Add to HR Leave calendar to share it.',
-        `You have ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave a year. Casual Leave starts after ${p.probationMonths} months of probation.`,
-        'Give three working days’ notice for one casual or comp-off day, six for two comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor.'
+        S.actor.role === 'intern'
+          ? 'Care Leave accrues during your internship. You can earn and use comp-off. Casual Leave is unavailable during the internship.'
+          : `You have ${p.casualAnnual} days of Casual Leave and ${p.careAnnual} days of Care Leave a year. Casual Leave starts after ${p.probationMonths} months of probation.`,
+        S.actor.role === 'intern'
+          ? 'Give three working days’ notice for one comp-off day or six for two days. For emergency Care Leave, tell your supervisor.'
+          : 'Give three working days’ notice for one casual or comp-off day, six for two comp-off days. Agree longer absences with HR. For emergency Care Leave, tell your supervisor.'
       ]
     },
     {
@@ -83,17 +87,27 @@ function renderInstructions() {
     },
     {
       id: 'team',
-      title: 'Team, balances and history',
+      title: S.actor.ownOnly ? 'Team and my timesheet' : 'Team, balances and history',
       short: 'Find a teammate',
       speakers: ['Kabir', 'Tara'],
-      lines: ['What did we do last workshop?', 'Tap my name in Team and open the date.'],
+      lines: S.actor.ownOnly
+        ? ['Where is my timesheet?', 'Tap your name in Team.']
+        : ['What did we do last workshop?', 'Tap my name in Team and open the date.'],
       steps: [
-        'Open Team for a colleague’s timesheet, joining date or birthday.',
-        'On Dashboard, choose As of and open Details for a person’s leave balances.',
+        S.actor.ownOnly
+          ? 'Find colleagues’ details in Team. Only your own name opens a timesheet.'
+          : 'Open Team for a colleague’s timesheet, joining date or birthday.',
+        ...(S.actor.dashboard
+          ? [
+              S.actor.ownOnly
+                ? 'On Dashboard, choose As of and open Details for your leave balances.'
+                : 'On Dashboard, choose As of and open Details for a person’s leave balances.'
+            ]
+          : []),
         'In a timesheet, choose the FY at the top right. Export the whole year to Google Sheets, Excel or PDF.'
       ]
     }
-  ];
+  ].filter((c) => S.actor.dashboard || !['leave', 'comp'].includes(c.id));
   const chapter = (c) =>
     `<section class="guide-chapter" aria-labelledby="guide-${c.id}"><div class="guide-vignette tone-${c.id}">${guideScene(c.id)}<dl class="comic-talk">${c.lines.map((line, i) => `<div><dt>${c.speakers[i]}</dt><dd>${esc(line)}</dd></div>`).join('')}</dl></div><div class="guide-copy"><h2 id="guide-${c.id}" tabindex="-1">${c.title}</h2><ul>${c.steps.map((t) => '<li>' + esc(t) + '</li>').join('')}</ul></div></section>`;
   $('#main').innerHTML =

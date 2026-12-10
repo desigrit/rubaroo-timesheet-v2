@@ -7,6 +7,19 @@ import { platform } from './mock-platform.mjs';
 const date = process.env.DEMO_TODAY || '2026-12-04';
 const { call, ctx } = platform(date),
   accounts = new Set(['staff-one', 'staff-two', 'hr-team', 'owner']);
+if (process.env.DEMO_ROLES === '1') {
+  for (const [role, name] of [
+    ['intern', 'Meera Joshi'],
+    ['volunteer', 'Kabir Das'],
+    ['consultant', 'Sara Paul']
+  ]) {
+    accounts.add(role);
+    call('person', {
+      request: role,
+      person: { role, name, email: role + '@example.org', joined: '2025-04-01' }
+    });
+  }
+}
 if (date === '2027-03-01') {
   call('policy', {
     request: randomUUID(),

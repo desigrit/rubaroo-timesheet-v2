@@ -39,6 +39,7 @@ for (const [role, name] of [
         const table = page.locator('#staff-balances');
         await expect(table.locator('tbody tr')).toHaveCount(1);
         await expect(table.locator('tbody')).toContainText(name);
+        await expect(page.locator('[data-show-bank="care"]')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('.usage-panel,.expiry-summary')).toHaveCount(0);
         for (const width of [1280, 390]) {
           await page.setViewportSize({ width, height: 844 });
@@ -49,6 +50,9 @@ for (const [role, name] of [
           if (browserName === 'chromium')
             await page.screenshot({ path: 'test-results/screens/intern-dashboard-' + width + '.png' });
         }
+        await page.locator('[data-show-bank="comp"]').click();
+        await expect(table.locator('td[data-column-bank="comp"]').first()).toBeVisible();
+        await expect(table.locator('tbody tr')).toHaveCount(1);
       } else {
         await expect(dashboard).toHaveCount(0);
         await expect(

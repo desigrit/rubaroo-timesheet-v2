@@ -106,4 +106,34 @@ test('production REST adapter atomically persists records, rejects stale writes 
   assert.equal(active.calendarMonth('employee', '2026-03', 2025, true, true).entries.length, 1);
   stage.remove([stage.get('mail/sample')]);
   assert.equal(stage.get('mail/sample'), null);
+  for (const role of ['intern', 'volunteer', 'consultant']) {
+    const email = role + '@example.org';
+    call('person', {
+      request: role,
+      person: { name: role, email, joined: '2025-04-01', role }
+    });
+    const personal = lib.appService_({ ...ctx, email });
+    const other = { employee: 'employee', month: '2026-04', date: '2026-04-04', calendar: true };
+    assert.equal(personal('bootstrap', other).calendar.employee, role);
+    const denied = (e) => e.code === 'forbidden';
+    assert.throws(() => personal('month', other), denied);
+    const day = personal('saveDay', {
+      employee: role,
+      date: other.date,
+      patch: { checkIn: '09:00', checkOut: '18:00' },
+      base: { checkIn: '', checkOut: '' },
+      request: randomUUID()
+    });
+    if (role === 'intern') {
+      assert.equal(day.entry.earn, 2);
+      const rows = personal('dashboard', { date: other.date });
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].person.id, role);
+      assert.equal(rows[0].comp, 1);
+    } else {
+      assert.equal(day.entry.earn, 0);
+      assert.equal(db.balanceBooks([role]).length, 0);
+      assert.throws(() => personal('dashboard'), denied);
+    }
+  }
 });

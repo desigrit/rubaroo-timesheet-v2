@@ -30,7 +30,6 @@
   const empty = { checkIn: '', checkOut: '', activities: '', leave: '', reflection: '' };
   const S = {
     page: 'sheet',
-    balanceBank: 'casual',
     actor: null,
     people: [],
     employee: '',
@@ -1342,6 +1341,7 @@
     });
     Object.assign(S, {
       actor: b.actor,
+      balanceBank: b.actor.role === 'intern' ? 'care' : 'casual',
       orgYears: b.years || [],
       generation: b.generation || '',
       appUrl: b.appUrl,

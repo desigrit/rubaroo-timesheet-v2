@@ -52,5 +52,14 @@ jobs:
       - name: Test the production Firestore adapter
         run: |
           gcloud emulators firestore start --host-port=127.0.0.1:8085 --project=rubaroo-ci --quiet > "$RUNNER_TEMP/firestore.log" 2>&1 &
-          for i in $(seq 1 60); do curl -s http://127.0.0.1:8085 > /dev/null && break; sleep 1; done
+          emulator=$!
+          for i in $(seq 1 60); do
+            curl -s http://127.0.0.1:8085 > /dev/null && break
+            kill -0 "$emulator" 2>/dev/null || break
+            sleep 1
+          done
+          if ! curl -sS http://127.0.0.1:8085 > /dev/null; then
+            cat "$RUNNER_TEMP/firestore.log"
+            exit 1
+          fi
           node --test integration/firestore.mjs

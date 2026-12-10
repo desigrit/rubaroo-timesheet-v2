@@ -190,7 +190,13 @@ test('staff details stay together, reflow on phones and save as one form', async
   await field('supervisor').fill('dev.shah@example.org');
   await field('mentor').fill('Asha Iyer');
   await expect(field('ended')).toBeHidden();
-  await expect(field('role')).toBeDisabled();
+  await expect(field('role')).toBeEnabled();
+  await expect(field('role').locator('option')).toHaveText([
+    'Staff',
+    'Intern',
+    'Volunteer',
+    'Consultant'
+  ]);
   for (const width of [1440, 900, 390, 320]) {
     await page.setViewportSize({ width, height: 880 });
     const geometry = await form.evaluate((el) => {

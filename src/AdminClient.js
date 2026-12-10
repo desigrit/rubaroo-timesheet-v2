@@ -196,7 +196,8 @@ function permissionsGuide() {
       return `<tr><th scope="row">${permission}</th>${cells}</tr>`;
     })
     .join('');
-  return `<div class="permissions-guide" role="region" aria-label="Compare employee permissions" tabindex="0">
+  return `<p class="sub permissions-hint">Scroll across to compare all five roles.</p>
+  <div class="permissions-guide" role="region" aria-label="Compare employee permissions" tabindex="0">
     <table class="simple" aria-labelledby="hr-title-permissions">
       <thead><tr>${header}</tr></thead>
       <tbody>${body}</tbody>

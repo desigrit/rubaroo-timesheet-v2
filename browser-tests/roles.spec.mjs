@@ -139,6 +139,7 @@ test('Permissions Guide compares all five roles inside HR on desktop and phone',
   await expect(table.getByRole('rowheader')).toHaveText(expected.map(([label]) => label));
   await expect(table.getByRole('cell')).toHaveText(expected.flatMap((row) => row.slice(1)));
   expect(await region.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.locator('.permissions-hint')).toBeHidden();
   if (browserName === 'chromium')
     await page.screenshot({ path: 'test-results/screens/permissions-desktop.png' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -147,6 +148,7 @@ test('Permissions Guide compares all five roles inside HR on desktop and phone',
   await expect(staffName).toHaveValue('Unsaved name');
   await sections.selectOption({ label: 'Permissions Guide' });
   await expect(table).toBeVisible();
+  await expect(page.locator('.permissions-hint')).toBeVisible();
   if (browserName === 'chromium')
     await page.screenshot({ path: 'test-results/screens/permissions-phone.png' });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -158,6 +160,9 @@ test('Permissions Guide compares all five roles inside HR on desktop and phone',
   const left = (await label.boundingBox()).x;
   await region.evaluate((el) => (el.scrollLeft = el.scrollWidth));
   await expect(table.getByRole('columnheader', { name: 'Consultant' })).toBeInViewport({ ratio: 0.95 });
+  const volunteer = await table.getByRole('columnheader', { name: 'Volunteer' }).boundingBox();
+  const pinned = await label.boundingBox();
+  expect(volunteer.x).toBeGreaterThanOrEqual(pinned.x + pinned.width - 1);
   expect(Math.abs((await label.boundingBox()).x - left)).toBeLessThan(1);
   if (browserName === 'chromium')
     await page.screenshot({ path: 'test-results/screens/permissions-phone-dark.png' });

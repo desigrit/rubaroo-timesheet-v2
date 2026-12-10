@@ -1750,6 +1750,52 @@
   .hr-content {
     min-width: 0;
   }
+  .permissions-guide {
+    overflow-x: auto;
+    scrollbar-color: var(--edge) var(--paper);
+  }
+  .permissions-guide:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .permissions-guide table {
+    table-layout: fixed;
+    min-width: 42rem;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .permissions-guide :is(th, td) {
+    padding: 13px 6px;
+    text-align: center;
+  }
+  .permissions-guide th:first-child {
+    position: sticky;
+    left: 0;
+    width: 31%;
+    text-align: left;
+    padding-left: 12px;
+    border-right: 1px solid var(--edge);
+  }
+  .permissions-guide tbody th {
+    background: var(--paper);
+    font-weight: 600;
+  }
+  .permissions-guide .unavailable {
+    color: var(--muted);
+  }
+  @media (max-width: 1020px) {
+    .permissions-guide table {
+      min-width: 36.5rem;
+      font-size: 0.875rem;
+    }
+    .permissions-guide th:first-child {
+      width: 23%;
+      padding-left: 8px;
+    }
+    .permissions-guide :is(th, td) {
+      padding: 10px 4px;
+    }
+  }
   .hr-panel {
     background: var(--paper);
     border: 1px solid var(--edge);

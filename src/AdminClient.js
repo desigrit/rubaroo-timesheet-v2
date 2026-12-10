@@ -152,6 +152,7 @@ const hrGroups = [
     'People',
     [
       ['staff', 'Staff and access'],
+      ['permissions', 'Permissions Guide'],
       ['finance', 'Balance corrections']
     ]
   ],
@@ -172,6 +173,36 @@ const hrGroups = [
     ]
   ]
 ];
+function permissionsGuide() {
+  const headings = ['Permission', 'Full-Time', 'Probation', 'Intern', 'Volunteer', 'Consultant'];
+  const rows = [
+    ['View and edit own timesheet', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes'],
+    ['View Team directory', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes'],
+    ['Open others’ timesheets', 'Yes', 'Yes', 'No', 'No', 'No'],
+    ['Dashboard', 'Everyone', 'Everyone', 'Own row only', 'Hidden', 'Hidden'],
+    ['Care Leave', 'Yes', 'Yes', 'Yes', 'No', 'No'],
+    ['Comp-off', 'Yes', 'Yes', 'Yes', 'No', 'No'],
+    ['Casual Leave', 'Yes', 'No', 'No', 'No', 'No']
+  ];
+  const header = headings.map((label) => `<th scope="col">${label}</th>`).join('');
+  const body = rows
+    .map(([permission, ...values]) => {
+      const cells = values
+        .map(
+          (value) =>
+            `<td${value === 'No' || value === 'Hidden' ? ' class="unavailable"' : ''}>${value}</td>`
+        )
+        .join('');
+      return `<tr><th scope="row">${permission}</th>${cells}</tr>`;
+    })
+    .join('');
+  return `<div class="permissions-guide" role="region" aria-label="Compare employee permissions" tabindex="0">
+    <table class="simple" aria-labelledby="hr-title-permissions">
+      <thead><tr>${header}</tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </div>`;
+}
 const fyLabel = (year) => 'FY ' + year + '–' + String(year + 1).slice(-2);
 function setYearReminder(reminder) {
   S.yearReminder = reminder;
@@ -282,6 +313,7 @@ function renderAdmin() {
       '<label class="field">Staff member<select id="admin-person" aria-label="Staff member"><option value="">New staff member</option>' +
       opts +
       '</select></label><form id="person-form" class="person-workspace" aria-label="Staff details"></form>',
+    permissions: permissionsGuide(),
     year: '<div id="year-form"></div>',
     'leave-calendar':
       '<p class="sub">Staff can add their recorded leave to this shared Google Calendar. Give the People Team permission to make changes to events.</p>' +

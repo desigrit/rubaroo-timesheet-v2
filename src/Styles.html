@@ -1750,6 +1750,83 @@
   .hr-content {
     min-width: 0;
   }
+  #hr-permissions {
+    container: permissions / inline-size;
+  }
+  .permissions-hint {
+    display: none;
+  }
+  .permissions-guide {
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-color: var(--edge) var(--paper);
+  }
+  .permissions-guide thead th:not(:first-child) {
+    scroll-snap-align: end;
+  }
+  .permissions-guide:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+  .permissions-guide table {
+    table-layout: fixed;
+    min-width: 42rem;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  .permissions-guide :is(th, td) {
+    padding: 13px 6px;
+    text-align: center;
+  }
+  .permissions-guide th:first-child {
+    position: sticky;
+    left: 0;
+    width: 31%;
+    text-align: left;
+    padding-left: 12px;
+    border-right: 1px solid var(--edge);
+  }
+  .permissions-guide tbody th {
+    background: var(--paper);
+    font-weight: 600;
+  }
+  .permissions-guide .unavailable {
+    color: var(--muted);
+  }
+  @container permissions (width < 42rem) {
+    .permissions-guide table {
+      min-width: 36.5rem;
+      font-size: 0.875rem;
+    }
+    .permissions-guide th:first-child {
+      width: 23%;
+      padding-left: 8px;
+    }
+    .permissions-guide :is(th, td) {
+      padding: 10px 4px;
+    }
+  }
+  @container permissions (width < 36.5rem) {
+    .permissions-hint {
+      display: block;
+      margin: -6px 0 12px;
+    }
+    .permissions-guide table {
+      --label-width: clamp(6.5rem, 40cqi, 9rem);
+      --visible-roles: 3;
+      min-width: 30.5rem;
+      width: calc(var(--label-width) + (100cqi - var(--label-width)) * 5 / var(--visible-roles));
+    }
+    .permissions-guide th:first-child {
+      width: var(--label-width);
+    }
+  }
+  @container permissions (width < 26rem) {
+    .permissions-guide table {
+      --visible-roles: 2;
+      font-size: clamp(0.8125rem, 4.65cqi, 0.875rem);
+    }
+  }
   .hr-panel {
     background: var(--paper);
     border: 1px solid var(--edge);
